@@ -1,0 +1,282 @@
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"bluefire/internal/check"
+	"bluefire/internal/host"
+	"bluefire/internal/scenario"
+	"bluefire/internal/seal"
+)
+
+// A tiny check type whose state the test controls through a file.
+func init() {
+	check.Register(&check.Type{
+		Name: "test.flag", Category: "Test", Summary: "passes when a file exists", OS: []string{"linux"},
+		Params: []check.Param{{Name: "name", Kind: "string", Required: true, Help: "flag name"}, {Name: "key", Kind: "string", Help: "dedupe key"}},
+		New:    func(p check.Params, f *check.Facts) check.Module { return flagMod{p.Str("name"), p.Str("key")} },
+		Fixtures: []check.Fixture{{Name: "x", Params: check.Params{"name": "x"},
+			Fix: func(h host.Host) error { return h.WriteFile("/flags/x", nil, 0o644) }}},
+	})
+	check.Register(&check.Type{
+		Name: "test.keep", Category: "Test", Summary: "fails when a file exists", OS: []string{"linux"}, Penalty: true,
+		Params: []check.Param{{Name: "name", Kind: "string", Required: true, Help: "flag name"}},
+		New:    func(p check.Params, f *check.Facts) check.Module { return keepMod{p.Str("name")} },
+		Fixtures: []check.Fixture{{Name: "x", Params: check.Params{"name": "x"},
+			Break: func(h host.Host) error { return h.WriteFile("/broken/x", nil, 0o644) }}},
+	})
+}
+
+type flagMod struct{ name, key string }
+
+func (m flagMod) Describe() check.Desc {
+	k := m.key
+	if k == "" {
+		k = "flag:" + m.name
+	}
+	return check.Desc{Title: "Flag " + m.name, Fix: "create it", Changes: []string{"none"}, Dedupe: k}
+}
+func (m flagMod) Inject(*check.Ctx) error { return nil }
+func (m flagMod) Revert(*check.Ctx) error { return nil }
+func (m flagMod) Check(c *check.Ctx) (check.State, string) {
+	if host.Exists(c.Host, "/unknown/"+m.name) {
+		return check.Unknown, "cannot tell"
+	}
+	if host.Exists(c.Host, "/flags/"+m.name) {
+		return check.Pass, "flag " + m.name + " present"
+	}
+	return check.Fail, "flag " + m.name + " absent"
+}
+
+type keepMod struct{ name string }
+
+func (m keepMod) Describe() check.Desc {
+	return check.Desc{Title: "Kept " + m.name, Fix: "do not break it", Changes: []string{"none"}, Dedupe: "keep:" + m.name}
+}
+func (m keepMod) Inject(*check.Ctx) error { return nil }
+func (m keepMod) Revert(*check.Ctx) error { return nil }
+func (m keepMod) Check(c *check.Ctx) (check.State, string) {
+	if host.Exists(c.Host, "/broken/"+m.name) {
+		return check.Fail, m.name + " is broken"
+	}
+	return check.Pass, m.name + " is intact"
+}
+
+type testClock struct {
+	wall time.Time
+	boot time.Duration
+	id   string
+}
+
+func (c *testClock) Wall() time.Time          { return c.wall }
+func (c *testClock) SinceBoot() time.Duration { return c.boot }
+func (c *testClock) BootID() string           { return c.id }
+func (c *testClock) step(d time.Duration)     { c.wall, c.boot = c.wall.Add(d), c.boot+d }
+
+func flag(id string, pts int, mod ...func(*scenario.CheckDef)) scenario.CheckDef {
+	c := scenario.CheckDef{ID: id, Type: "test.flag", Points: pts, Params: map[string]any{"name": id}}
+	for _, m := range mod {
+		m(&c)
+	}
+	return c
+}
+
+func newEngine(t *testing.T, b *seal.Bundle) (*Engine, *host.Fake, *testClock) {
+	t.Helper()
+	dir := t.TempDir()
+	p := PathsIn(dir, dir, "engine")
+	h := host.NewFakeLinux("ubuntu", "22.04")
+	clk := &testClock{wall: time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC), boot: time.Hour, id: "b1"}
+	b.Engine.Interval = 60
+	return New(p, b, []byte("0123456789abcdef0123456789abcdef"), h, clk), h, clk
+}
+
+func set(h *host.Fake, names ...string) {
+	for _, n := range names {
+		h.WriteFile("/flags/"+n, nil, 0o644)
+	}
+}
+
+func TestRequiresGroupsDedupe(t *testing.T) {
+	b := &seal.Bundle{
+		Checks: []scenario.CheckDef{
+			flag("a", 5),
+			flag("b", 7, func(c *scenario.CheckDef) { c.Requires = []string{"a"} }),
+			flag("g1", 0, func(c *scenario.CheckDef) { c.Group = "g" }),
+			flag("g2", 0, func(c *scenario.CheckDef) { c.Group = "g" }),
+			flag("g3", 0, func(c *scenario.CheckDef) { c.Group = "g" }),
+			flag("h1", 0, func(c *scenario.CheckDef) { c.Group = "h" }),
+			flag("h2", 0, func(c *scenario.CheckDef) { c.Group = "h" }),
+			flag("d1", 4, func(c *scenario.CheckDef) { c.Params["key"] = "same" }),
+			flag("d2", 6, func(c *scenario.CheckDef) { c.Params["key"] = "same" }),
+		},
+		Groups: []scenario.Group{{ID: "g", Points: 10, Mode: "proportional"}, {ID: "h", Points: 8, Mode: "all_or_nothing"}},
+	}
+	e, h, clk := newEngine(t, b)
+	want := func(step string, pts, found int) {
+		t.Helper()
+		clk.step(time.Minute)
+		if r := e.Tick(); r.Points != pts || r.Found != found {
+			t.Fatalf("%s: got %d pts / %d found, want %d / %d", step, r.Points, r.Found, pts, found)
+		}
+	}
+	want("clean", 0, 0)
+	if e.Last().Max != 5+7+10+8+4+6 || e.Last().Scored != 9 {
+		t.Fatalf("max/scored: %+v", e.Last().Totals)
+	}
+	set(h, "b")
+	want("b alone is locked behind a", 0, 0)
+	set(h, "a")
+	want("a unlocks b", 12, 2)
+	set(h, "g1")
+	want("1/3 of a proportional group", 12+3, 3)
+	set(h, "g2", "g3", "h1")
+	want("full proportional group, half of all-or-nothing", 12+10, 6)
+	set(h, "h2")
+	want("all-or-nothing complete", 12+10+8, 7)
+	set(h, "d1")
+	want("first of two checks on the same fact", 30+4, 8)
+	set(h, "d2")
+	want("second check on the same fact replaces, never adds", 30+6, 8)
+	h.Remove("/flags/a")
+	want("losing a re-locks b", 36-12, 6)
+}
+
+func TestPenaltyUnknownAndOrdering(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{
+		flag("q", 6),
+		flag("evidence", 4, func(c *scenario.CheckDef) { c.After, c.EarlyPenalty = []string{"q"}, 3 }),
+		{ID: "svc", Type: "test.keep", Points: -5, Params: map[string]any{"name": "svc"}},
+	}}
+	e, h, clk := newEngine(t, b)
+	var notes []string
+	e.Notify = func(title, body string, gain bool) { notes = append(notes, title) }
+	e.Tick()
+	set(h, "evidence") // done before the forensics question it depends on
+	clk.step(time.Minute)
+	r := e.Tick()
+	if r.Points != 4 || r.Penalties != -3 {
+		t.Fatalf("ordering fine: %+v", r.Totals)
+	}
+	set(h, "q")
+	h.WriteFile("/broken/svc", nil, 0o644)
+	clk.step(time.Minute)
+	r = e.Tick()
+	if r.Points != 10 || r.Penalties != -8 {
+		t.Fatalf("penalty: %+v", r.Totals)
+	}
+	// An Unknown result keeps the last known state: no points move.
+	h.WriteFile("/unknown/q", nil, 0o644)
+	clk.step(time.Minute)
+	if r = e.Tick(); r.Points != 10 {
+		t.Fatalf("unknown changed the score: %+v", r.Totals)
+	}
+	h.Remove("/broken/svc")
+	clk.step(time.Minute)
+	if r = e.Tick(); r.Penalties != -3 {
+		t.Fatalf("penalty did not clear (the ordering fine must stay): %+v", r.Totals)
+	}
+	got := strings.Join(notes, " | ")
+	for _, w := range []string{"You gained 4 points!", "Penalty: -3 points", "Penalty: -5 points", "Penalty removed: +5 points"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing notification %q in %s", w, got)
+		}
+	}
+}
+
+func flags(r *Report) string {
+	var k []string
+	for _, f := range r.Flags {
+		k = append(k, f.Kind)
+	}
+	return strings.Join(k, ",")
+}
+
+func TestTamperDetection(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{flag("a", 5)}}
+	b.Engine.StopPenalty = 2
+	e, h, clk := newEngine(t, b)
+	set(h, "a")
+	e.Tick()
+	clk.step(time.Minute)
+	if r := e.Tick(); flags(r) != "" || r.Elapsed != 60 {
+		t.Fatalf("normal operation raised flags %q, elapsed %d", flags(r), r.Elapsed)
+	}
+	// Engine stopped for ten minutes within the same boot.
+	clk.step(10 * time.Minute)
+	r := e.Tick()
+	if flags(r) != "engine-stopped" || r.Penalties != -2 {
+		t.Fatalf("engine stop: flags=%q totals=%+v", flags(r), r.Totals)
+	}
+	// Clock set back two hours; monotonic time keeps going.
+	clk.wall, clk.boot = clk.wall.Add(-2*time.Hour), clk.boot+time.Minute
+	if r = e.Tick(); !strings.Contains(flags(r), "clock-rollback") {
+		t.Fatalf("clock rollback not flagged: %q", flags(r))
+	}
+	// Wall clock jumps forward while almost no real time passes (live snapshot revert + resync).
+	clk.wall, clk.boot = clk.wall.Add(5*time.Hour), clk.boot+time.Minute
+	if r = e.Tick(); !strings.Contains(flags(r), "time-jump") {
+		t.Fatalf("time jump not flagged: %q", flags(r))
+	}
+	elapsed := r.Elapsed
+	if elapsed != 60+600+60+60 {
+		t.Errorf("elapsed follows monotonic time only: got %d", elapsed)
+	}
+	// Reboot: uptime restarts, the image clock keeps counting.
+	clk.id, clk.boot, clk.wall = "b2", 40*time.Second, clk.wall.Add(3*time.Minute)
+	if r = e.Tick(); r.Elapsed != elapsed+40 {
+		t.Errorf("after reboot elapsed = %d, want %d", r.Elapsed, elapsed+40)
+	}
+
+	// The state file is unreadable without the key and tampering is noticed.
+	raw, _ := os.ReadFile(e.Paths.State)
+	if strings.Contains(string(raw), "flag a") || strings.Contains(string(raw), `"a"`) {
+		t.Error("state file is readable")
+	}
+	raw[len(raw)-3] ^= 0xff
+	os.WriteFile(e.Paths.State, raw, 0o600)
+	e2 := New(e.Paths, b, e.secret, h, clk)
+	if r = e2.Tick(); !strings.Contains(flags(r), "state-tamper") || r.Points != 5 {
+		t.Fatalf("state tamper: flags=%q totals=%+v", flags(r), r.Totals)
+	}
+	// A swapped engine binary is noticed.
+	os.WriteFile(e.Paths.Engine, []byte("original"), 0o755)
+	b.EngineSHA = seal.SHA256Hex([]byte("original"))
+	e3 := New(e.Paths, b, e.secret, h, clk)
+	if r = e3.Tick(); strings.Contains(flags(r), "integrity") {
+		t.Fatal("false integrity alarm")
+	}
+	os.WriteFile(e.Paths.Engine, []byte("patched!"), 0o755)
+	if r = e3.Tick(); !strings.Contains(flags(r), "integrity") {
+		t.Fatal("modified engine not flagged")
+	}
+	if _, err := os.Stat(filepath.Join(e.Paths.Dir, "ScoreReport.html")); err != nil {
+		t.Error("report file not written")
+	}
+}
+
+func TestSealRoundTrip(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	blob := seal.Seal(secret, []byte(`{"answer":"hunter2"}`))
+	if strings.Contains(string(blob), "hunter2") {
+		t.Fatal("plaintext visible")
+	}
+	if got, err := seal.Open(secret, blob); err != nil || string(got) != `{"answer":"hunter2"}` {
+		t.Fatal(err, string(got))
+	}
+	blob[20] ^= 1
+	if _, err := seal.Open(secret, blob); err == nil {
+		t.Fatal("tampered blob opened")
+	}
+	if string(seal.Seal(secret, []byte("x"))) != string(seal.Seal(secret, []byte("x"))) {
+		t.Fatal("sealing is not reproducible")
+	}
+	h := seal.HashAnswer("  Port 31337. ", "salt")
+	if !seal.AnswerMatches(h, "port   31337") || seal.AnswerMatches(h, "31338") {
+		t.Fatal("answer matching")
+	}
+}

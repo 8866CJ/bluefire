@@ -1,0 +1,130 @@
+package checks
+
+import (
+	"strconv"
+
+	"bluefire/internal/check"
+	"bluefire/internal/host"
+)
+
+var svcParams = []check.Param{
+	str("service", "Friendly name (ssh, apache2, vsftpd, samba, mysql, telnet, rdp, iis…) or an exact unit/service name.", true),
+	str("package", "Package that provides it, if Bluefire's table does not know the service (Linux).", false),
+}
+
+func init() {
+	check.Register(&check.Type{
+		Name: "service.required", Category: "Services", OS: both, Penalty: true,
+		Summary: "A critical service must stay installed, enabled and running; penalty otherwise.",
+		Params:  svcParams,
+		New: func(p P, f *Facts) check.Module {
+			return &svcCheck{name: p.Str("service"), def: lookupSvc(f.OS, p.Str("service"), p.Str("package")), required: true}
+		},
+		Fixtures: []check.Fixture{
+			{Name: "stopped", OS: "linux", Params: P{"service": "ssh"},
+				Break:   func(h host.Host) error { return h.ServiceSet("ssh", "", host.Bool(false)) },
+				Restore: func(h host.Host) error { return h.ServiceSet("ssh", "", host.Bool(true)) }},
+			{Name: "disabled-win", OS: "windows", Params: P{"service": "rdp"},
+				Break:   func(h host.Host) error { return h.ServiceSet("TermService", host.Disabled, nil) },
+				Restore: func(h host.Host) error { return h.ServiceSet("TermService", host.Auto, nil) }},
+		},
+	})
+	check.Register(&check.Type{
+		Name: "service.prohibited", Category: "Services", OS: both,
+		Summary: "A service the README does not call for is running; scored when it is stopped and disabled, or removed. On Windows both the startup type and the running state are checked.",
+		Params:  svcParams,
+		Validate: func(p P, f *Facts) []string {
+			for _, c := range f.CriticalServices {
+				if canonSvc(c) == canonSvc(p.Str("service")) {
+					return []string{"service " + p.Str("service") + " is listed under services.critical, so it cannot also be a scored removal"}
+				}
+			}
+			return nil
+		},
+		New: func(p P, f *Facts) check.Module {
+			return &svcCheck{name: p.Str("service"), def: lookupSvc(f.OS, p.Str("service"), p.Str("package"))}
+		},
+		Fixtures: []check.Fixture{
+			{Name: "stop-disable", OS: "linux", Params: P{"service": "vsftpd"},
+				Fix: func(h host.Host) error { return h.ServiceSet("vsftpd", host.Disabled, host.Bool(false)) }},
+			{Name: "purge", OS: "linux", Params: P{"service": "snmp"},
+				Fix: func(h host.Host) error { return h.PkgRemove("snmpd") }},
+			{Name: "win", OS: "windows", Params: P{"service": "remote-registry"},
+				Fix: func(h host.Host) error { return h.ServiceSet("RemoteRegistry", host.Disabled, host.Bool(false)) }},
+		},
+	})
+}
+
+type svcCheck struct {
+	name     string
+	def      svcDef
+	required bool
+}
+
+func (m *svcCheck) Describe() Desc {
+	ch := []string{"ensure service " + m.name + " is enabled and running"}
+	if m.def.pkg != "" {
+		ch = append([]string{"install package " + m.def.pkg + " if missing"}, ch...)
+	}
+	if m.required {
+		return Desc{Title: "Critical service " + m.name + " is stopped, disabled or removed",
+			Fix:     "The README names " + m.name + " as a critical service: keep it installed, enabled and running.",
+			Changes: ch, Dedupe: "service:" + canonSvc(m.name)}
+	}
+	return Desc{Title: "Service " + m.name + " stopped and disabled (or removed)",
+		Fix:     "The README does not list " + m.name + " as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; Windows: set Startup type to Disabled and stop it).",
+		Changes: ch, Dedupe: "service:" + canonSvc(m.name)}
+}
+
+func (m *svcCheck) Inject(c *Ctx) error {
+	h := c.Host
+	unit, s := findSvc(h, m.def)
+	if !s.Exists {
+		if m.def.pkg == "" {
+			return ev2("service %s does not exist on this machine and no package is known for it", m.name)
+		}
+		if ok, _, _ := h.Package(m.def.pkg); !ok {
+			c.Stash["installed"] = m.def.pkg
+		}
+		if err := h.PkgInstall(m.def.pkg); err != nil {
+			return err
+		}
+		if unit, s = findSvc(h, m.def); !s.Exists {
+			return ev2("installed %s but found none of the units %v", m.def.pkg, m.def.units)
+		}
+	} else {
+		c.Stash["startup"], c.Stash["active"] = s.Startup, strconv.FormatBool(s.Active)
+	}
+	c.Stash["unit"] = unit
+	return h.ServiceSet(unit, host.Auto, host.Bool(true))
+}
+
+func (m *svcCheck) Check(c *Ctx) (check.State, string) {
+	unit, s := findSvc(c.Host, m.def)
+	desc := ev("%s: exists=%v startup=%s running=%v", unit, s.Exists, s.Startup, s.Active)
+	if m.required {
+		if s.Exists && s.Active && s.Startup == host.Auto {
+			return check.Pass, desc
+		}
+		return check.Fail, desc
+	}
+	if !s.Exists || (!s.Active && s.Startup != host.Auto) {
+		return check.Pass, desc
+	}
+	return check.Fail, desc
+}
+
+func (m *svcCheck) Revert(c *Ctx) error {
+	h := c.Host
+	if p := c.Stash["installed"]; p != "" {
+		return h.PkgRemove(p)
+	}
+	unit := c.Stash["unit"]
+	if unit == "" {
+		return nil
+	}
+	if s, _ := h.Service(unit); !s.Exists {
+		return nil // removed by the competitor; nothing of ours is left to undo
+	}
+	return h.ServiceSet(unit, c.Stash["startup"], host.Bool(c.Stash["active"] == "true"))
+}

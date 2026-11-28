@@ -1,0 +1,17 @@
+bluefire: 1
+id: Bad Id
+name: x
+target: {os: ubunto}
+you: {name: kestrel}
+users:
+  admins: [{name: orla}]
+  standard: [orla, mina]
+services: {critical: [ssh]}
+firewal: ufw
+checks:
+  - {id: a, type: user.unauthorized, points: 5, params: {user: mina}}
+  - {id: a, type: ssh.setting, points: 5, params: {key: X, expekt: "no"}}
+  - {id: b, type: service.prohibited, points: -3, params: {service: sshd}}
+  - {id: c, type: user.unauthorised, points: 2}
+  - {id: d, type: package.required, points: 3, params: {package: nmap}, requires: [zzz]}
+  - {id: e, type: file.prohibited, points: 2, params: {path: "${nope}"}}

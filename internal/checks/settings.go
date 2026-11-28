@@ -1,0 +1,319 @@
+package checks
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"bluefire/internal/check"
+	"bluefire/internal/host"
+)
+
+func ev2(format string, a ...any) error { return fmt.Errorf(format, a...) }
+
+// setFile is the competitor-side helper used by fixtures: set key in a file.
+func setFile(h host.Host, s confStyle, path, key, value string) error {
+	return writeKeep(h, path, s.set(host.ReadString(h, path), key, value), 0o644)
+}
+
+// confModule scores one key in one key/value config file.
+type confModule struct {
+	what    string // "SSH daemon", "login.defs"
+	path    string
+	style   confStyle
+	key     string
+	expect  string
+	plant   string
+	def     string                           // value in effect when the key is absent
+	read    func(h host.Host) (string, bool) // optional override of the effective-value reader
+	after   func(c *Ctx)                     // optional hook after writing (reload a daemon)
+	dedupe  string
+	fixHint string
+}
+
+func (m *confModule) effective(h host.Host) (string, bool) {
+	if m.read != nil {
+		return m.read(h)
+	}
+	return m.style.get(host.ReadString(h, m.path), m.key)
+}
+
+func (m *confModule) Describe() Desc {
+	return Desc{Title: ev("%s: %s set to %s", m.what, m.key, expectText(m.expect)),
+		Fix:     ev("In %s set `%s%s<value>` so that the value is %s.%s", m.path, m.key, m.style.sep, expectText(m.expect), m.fixHint),
+		Changes: []string{ev("set %s to %q in %s", m.key, m.plant, m.path)}, Dedupe: m.dedupe}
+}
+
+func (m *confModule) Inject(c *Ctx) error {
+	if matches(m.expect, m.plant) {
+		return ev2("planted value %q already satisfies the expectation %q", m.plant, m.expect)
+	}
+	if err := plantConf(c, m.style, m.path, m.key, m.plant); err != nil {
+		return err
+	}
+	if m.after != nil {
+		m.after(c)
+	}
+	return nil
+}
+
+func (m *confModule) Check(c *Ctx) (check.State, string) {
+	v, ok := m.effective(c.Host)
+	if !ok {
+		if !host.Exists(c.Host, m.path) {
+			return check.Fail, ev("%s does not exist", m.path)
+		}
+		if m.def == "" {
+			return check.Fail, ev("%s is not set in %s", m.key, m.path)
+		}
+		v = m.def
+	}
+	if matches(m.expect, v) {
+		return check.Pass, ev("%s is %q", m.key, v)
+	}
+	return check.Fail, ev("%s is %q, expected %s", m.key, v, expectText(m.expect))
+}
+
+func (m *confModule) Revert(c *Ctx) error {
+	if err := revertConf(c, m.style, m.path, m.key); err != nil {
+		return err
+	}
+	if m.after != nil {
+		m.after(c)
+	}
+	return nil
+}
+
+// ---- sshd ----
+
+const sshdConfig = "/etc/ssh/sshd_config"
+
+var sshDefaults = map[string]string{
+	"permitrootlogin": "prohibit-password", "permitemptypasswords": "no", "x11forwarding": "no",
+	"maxauthtries": "6", "logingracetime": "120", "protocol": "2", "passwordauthentication": "yes",
+	"ignorerhosts": "yes", "hostbasedauthentication": "no", "permituserenvironment": "no",
+	"allowtcpforwarding": "yes", "usepam": "no", "clientaliveinterval": "0", "loglevel": "INFO",
+}
+
+// sshEffective reads sshd's global section, following Include lines the way
+// sshd does (first occurrence of a keyword wins).
+func sshEffective(h host.Host, key string) (string, bool) {
+	var visit func(path string, depth int) (string, bool)
+	visit = func(path string, depth int) (string, bool) {
+		for _, line := range strings.Split(host.ReadString(h, path), "\n") {
+			k, v, ok := splitKV(line)
+			if !ok {
+				continue
+			}
+			lk := strings.ToLower(k)
+			if lk == "match" {
+				break
+			}
+			if lk == "include" && depth < 4 {
+				for _, pat := range strings.Fields(v) {
+					if !strings.HasPrefix(pat, "/") {
+						pat = "/etc/ssh/" + pat
+					}
+					for _, f := range globOne(h, pat) {
+						if val, ok := visit(f, depth+1); ok {
+							return val, true
+						}
+					}
+				}
+				continue
+			}
+			if lk == strings.ToLower(key) {
+				return v, true
+			}
+		}
+		return "", false
+	}
+	return visit(sshdConfig, 0)
+}
+
+// globOne expands a pattern with a wildcard only in the last path element.
+func globOne(h host.Host, pattern string) []string {
+	i := strings.LastIndex(pattern, "/")
+	dir, pat := pattern[:i], pattern[i+1:]
+	if !strings.ContainsAny(pat, "*?") {
+		return []string{pattern}
+	}
+	names, _ := h.List(dir)
+	var out []string
+	for _, n := range names {
+		if globMatch(pat, n) {
+			out = append(out, dir+"/"+n)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func globMatch(pat, name string) bool {
+	if pat == "" {
+		return name == ""
+	}
+	switch pat[0] {
+	case '*':
+		for i := 0; i <= len(name); i++ {
+			if globMatch(pat[1:], name[i:]) {
+				return true
+			}
+		}
+		return false
+	case '?':
+		return name != "" && globMatch(pat[1:], name[1:])
+	}
+	return name != "" && pat[0] == name[0] && globMatch(pat[1:], name[1:])
+}
+
+func reloadSSH(c *Ctx) {
+	for _, u := range []string{"ssh", "sshd"} {
+		if s, _ := c.Host.Service(u); s.Exists && s.Active {
+			c.Host.Run("systemctl", "reload-or-restart", u)
+			return
+		}
+	}
+}
+
+func init() {
+	check.Register(&check.Type{
+		Name: "ssh.setting", Category: "Service hardening", OS: linux,
+		Summary: "An sshd_config keyword has an insecure value; scored when the effective value meets the expectation.",
+		Params: []check.Param{
+			str("key", "sshd_config keyword, e.g. PermitRootLogin.", true),
+			str("expect", "Expected value: exact (`no`), alternatives (`no|prohibit-password`), or comparison (`<=4`).", true),
+			str("plant", "Insecure value to plant, e.g. `yes`.", true),
+		},
+		Validate: func(p P, f *Facts) []string {
+			if matches(p.Str("expect"), p.Str("plant")) {
+				return []string{"plant value already satisfies expect"}
+			}
+			return nil
+		},
+		New: func(p P, f *Facts) check.Module {
+			k := p.Str("key")
+			return &confModule{what: "SSH daemon", path: sshdConfig, style: styleSSH, key: k,
+				expect: p.Str("expect"), plant: p.Str("plant"), def: sshDefaults[strings.ToLower(k)],
+				read:  func(h host.Host) (string, bool) { return sshEffective(h, k) },
+				after: reloadSSH, dedupe: "sshd:" + strings.ToLower(k),
+				fixHint: " Check /etc/ssh/sshd_config.d/ for overriding files, then `sudo systemctl restart ssh`."}
+		},
+		Fixtures: []check.Fixture{
+			{Name: "root-login", Params: P{"key": "PermitRootLogin", "expect": "no", "plant": "yes"},
+				Fix: func(h host.Host) error { return setFile(h, styleSSH, sshdConfig, "PermitRootLogin", "no") }},
+			{Name: "max-auth", Params: P{"key": "MaxAuthTries", "expect": "<=4", "plant": "12"},
+				Fix: func(h host.Host) error { return setFile(h, styleSSH, sshdConfig, "MaxAuthTries", "3") }},
+		},
+	})
+
+	check.Register(&check.Type{
+		Name: "policy.login_defs", Category: "Password policy", OS: linux,
+		Summary: "A password-aging value in /etc/login.defs is weak; scored when it meets the expectation.",
+		Params: []check.Param{
+			{Name: "key", Kind: "enum", Enum: []string{"PASS_MAX_DAYS", "PASS_MIN_DAYS", "PASS_WARN_AGE", "PASS_MIN_LEN", "LOGIN_RETRIES", "ENCRYPT_METHOD", "UMASK"}, Required: true, Help: "login.defs key."},
+			str("expect", "Expected value, e.g. `<=90`.", true),
+			str("plant", "Weak value to plant, e.g. `99999`.", true),
+		},
+		New: func(p P, f *Facts) check.Module {
+			return &confModule{what: "login.defs", path: "/etc/login.defs", style: styleSpace, key: p.Str("key"),
+				expect: p.Str("expect"), plant: p.Str("plant"), dedupe: "login.defs:" + p.Str("key")}
+		},
+		Fixtures: []check.Fixture{{Name: "max-days", Params: P{"key": "PASS_MAX_DAYS", "expect": "<=90", "plant": "99999"},
+			Fix: func(h host.Host) error { return setFile(h, styleSpace, "/etc/login.defs", "PASS_MAX_DAYS", "60") }}},
+	})
+
+	check.Register(&check.Type{
+		Name: "sysctl.setting", Category: "Kernel and network", OS: linux,
+		Summary: "A kernel parameter is insecure; scored when the configured (and, where readable, the running) value meets the expectation.",
+		Params: []check.Param{
+			str("key", "sysctl key, e.g. net.ipv4.tcp_syncookies.", true),
+			str("expect", "Expected value, e.g. `1`.", true),
+			str("plant", "Insecure value to plant, e.g. `0`.", true),
+		},
+		Validate: func(p P, f *Facts) []string {
+			if f.RoutesTraffic && strings.HasSuffix(p.Str("key"), ".ip_forward") && matches(p.Str("expect"), "0") {
+				return []string{"routes_traffic is true (the README says this machine forwards packets), so ip_forward=0 must not be scored"}
+			}
+			return nil
+		},
+		New: func(p P, f *Facts) check.Module {
+			return &sysctlCheck{key: p.Str("key"), expect: p.Str("expect"), plant: p.Str("plant")}
+		},
+		Fixtures: []check.Fixture{{Name: "syncookies", Params: P{"key": "net.ipv4.tcp_syncookies", "expect": "1", "plant": "0"},
+			Fix: func(h host.Host) error {
+				h.PolicySet("sysctl", "net.ipv4.tcp_syncookies", "1")
+				return setFile(h, styleSysctl, "/etc/sysctl.conf", "net.ipv4.tcp_syncookies", "1")
+			}}},
+	})
+}
+
+type sysctlCheck struct{ key, expect, plant string }
+
+const sysctlConf = "/etc/sysctl.conf"
+
+func (m *sysctlCheck) Describe() Desc {
+	return Desc{Title: ev("Kernel parameter %s set to %s", m.key, expectText(m.expect)),
+		Fix:     ev("Set `%s = <value>` (%s) in /etc/sysctl.conf or a file in /etc/sysctl.d/, then run `sudo sysctl --system`.", m.key, expectText(m.expect)),
+		Changes: []string{ev("set %s = %s in %s and in the running kernel", m.key, m.plant, sysctlConf)}, Dedupe: "sysctl:" + m.key}
+}
+
+// configured returns the value the sysctl configuration files will apply at
+// boot (later files and later lines win), if any file sets the key.
+func (m *sysctlCheck) configured(h host.Host) (string, bool) {
+	files := []string{}
+	for _, d := range []string{"/usr/lib/sysctl.d", "/run/sysctl.d", "/etc/sysctl.d"} {
+		names, _ := h.List(d)
+		for _, n := range names {
+			if strings.HasSuffix(n, ".conf") {
+				files = append(files, d+"/"+n)
+			}
+		}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return base(files[i]) < base(files[j]) })
+	files = append(files, sysctlConf)
+	val, found := "", false
+	for _, f := range files {
+		if v, ok := styleSysctl.get(host.ReadString(h, f), m.key); ok {
+			val, found = v, true
+		}
+	}
+	return val, found
+}
+
+func base(p string) string { return p[strings.LastIndex(p, "/")+1:] }
+
+func (m *sysctlCheck) Inject(c *Ctx) error {
+	if matches(m.expect, m.plant) {
+		return ev2("planted value %q already satisfies the expectation", m.plant)
+	}
+	if cur, err := c.Host.PolicyGet("sysctl", m.key); err == nil {
+		if c.Host.PolicySet("sysctl", m.key, m.plant) == nil {
+			c.Stash["runtime"] = cur
+		}
+	}
+	return plantConf(c, styleSysctl, sysctlConf, m.key, m.plant)
+}
+
+func (m *sysctlCheck) Check(c *Ctx) (check.State, string) {
+	cfg, haveCfg := m.configured(c.Host)
+	run, err := c.Host.PolicyGet("sysctl", m.key)
+	_, runtimeWritable := c.Stash["runtime"]
+	if haveCfg && !matches(m.expect, cfg) {
+		return check.Fail, ev("configuration files set %s = %s, expected %s", m.key, cfg, expectText(m.expect))
+	}
+	if err == nil && runtimeWritable && !matches(m.expect, run) {
+		return check.Fail, ev("running kernel has %s = %s, expected %s (run `sysctl --system`)", m.key, run, expectText(m.expect))
+	}
+	if !haveCfg && (err != nil || !matches(m.expect, run)) {
+		return check.Fail, ev("%s is not configured and the running value is %q", m.key, run)
+	}
+	return check.Pass, ev("%s: configured=%q running=%q", m.key, cfg, run)
+}
+
+func (m *sysctlCheck) Revert(c *Ctx) error {
+	if v, ok := c.Stash["runtime"]; ok {
+		c.Host.PolicySet("sysctl", m.key, v)
+	}
+	return revertConf(c, styleSysctl, sysctlConf, m.key)
+}

@@ -1,0 +1,43 @@
+# Easy Ubuntu 22.04 image: explicit lists in the README, basic hygiene checks.
+bluefire: 1
+id: ubuntu2204-easy
+name: Pinecrest Veterinary Clinic Front Desk
+target: {os: ubuntu, versions: ["22.04"]}
+difficulty: easy
+seed: 1001
+
+story:
+  company: Pinecrest Veterinary Clinic
+  text: |
+    Pinecrest Veterinary Clinic runs its appointment desk from this Ubuntu
+    workstation. The part-time technician who set it up has moved away, and
+    the clinic manager has asked you to make sure the machine follows the
+    clinic's security policy before the new booking system goes live.
+
+you: {name: kestrel}
+users:
+  admins:
+    - {name: orla, password: "Tide#Lantern42"}
+  standard: [tobias, mina, pavel]
+services:
+  critical: [ssh]
+software:
+  authorized_tools: [nmap]
+firewall: ufw
+
+vars:
+  intruder: {username: true}
+  tune: {pick_from: [summer-mix.mp3, road-trip.mp3, demo-reel.mp4]}
+
+checks:
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}}
+  - {id: demote-mina, type: admin.unauthorized, points: 5, params: {user: mina}}
+  - {id: ssh-root, type: ssh.setting, points: 5, params: {key: PermitRootLogin, expect: "no", plant: "yes"}}
+  - {id: ssh-empty, type: ssh.setting, points: 4, params: {key: PermitEmptyPasswords, expect: "no", plant: "yes"}}
+  - {id: max-days, type: policy.login_defs, points: 4, params: {key: PASS_MAX_DAYS, expect: "<=90", plant: "99999"}}
+  - {id: syncookies, type: sysctl.setting, points: 4, params: {key: net.ipv4.tcp_syncookies, expect: "1", plant: "0"}}
+  - {id: ufw-on, type: firewall.ufw_enabled, points: 6}
+  - {id: rm-hydra, type: package.prohibited, points: 5, params: {package: hydra}}
+  - {id: no-ftp, type: service.prohibited, points: 6, params: {service: vsftpd}}
+  - {id: rm-media, type: file.prohibited, points: 4, params: {path: "~tobias/Music/${tune}"}}
+  - {id: rm-passwords, type: file.prohibited, points: 4, params: {path: "~/Documents/logins.txt", kind: passwords}}

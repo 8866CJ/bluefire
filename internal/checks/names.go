@@ -1,0 +1,131 @@
+package checks
+
+import (
+	"strings"
+
+	"bluefire/internal/host"
+)
+
+// svcDef maps a friendly service name from a scenario to units and a package.
+type svcDef struct {
+	units []string // candidates; the first that exists is used
+	pkg   string
+}
+
+var linuxServices = map[string]svcDef{
+	"ssh":        {[]string{"ssh", "sshd"}, "openssh-server"},
+	"apache2":    {[]string{"apache2"}, "apache2"},
+	"nginx":      {[]string{"nginx"}, "nginx"},
+	"vsftpd":     {[]string{"vsftpd"}, "vsftpd"},
+	"proftpd":    {[]string{"proftpd"}, "proftpd-basic"},
+	"pure-ftpd":  {[]string{"pure-ftpd"}, "pure-ftpd"},
+	"samba":      {[]string{"smbd"}, "samba"},
+	"mysql":      {[]string{"mysql", "mariadb"}, "default-mysql-server"},
+	"mariadb":    {[]string{"mariadb"}, "mariadb-server"},
+	"postgresql": {[]string{"postgresql"}, "postgresql"},
+	"x2goserver": {[]string{"x2goserver"}, "x2goserver"},
+	"telnet":     {[]string{"inetd", "openbsd-inetd", "inetutils-inetd"}, "telnetd"},
+	"rsh":        {[]string{"inetd", "openbsd-inetd", "inetutils-inetd"}, "rsh-server"},
+	"nfs":        {[]string{"nfs-server", "nfs-kernel-server"}, "nfs-kernel-server"},
+	"snmp":       {[]string{"snmpd"}, "snmpd"},
+	"cups":       {[]string{"cups"}, "cups"},
+	"avahi":      {[]string{"avahi-daemon"}, "avahi-daemon"},
+	"bind9":      {[]string{"named", "bind9"}, "bind9"},
+	"postfix":    {[]string{"postfix"}, "postfix"},
+	"dovecot":    {[]string{"dovecot"}, "dovecot-core"},
+	"rpcbind":    {[]string{"rpcbind"}, "rpcbind"},
+	"squid":      {[]string{"squid"}, "squid"},
+	"tftp":       {[]string{"tftpd-hpa"}, "tftpd-hpa"},
+	"cron":       {[]string{"cron"}, "cron"},
+}
+
+var windowsServices = map[string]svcDef{
+	"rdp":             {[]string{"TermService"}, ""},
+	"iis":             {[]string{"W3SVC"}, ""},
+	"ftp":             {[]string{"FTPSVC"}, ""},
+	"smb":             {[]string{"LanmanServer"}, ""},
+	"telnet":          {[]string{"TlntSvr"}, ""},
+	"remote-registry": {[]string{"RemoteRegistry"}, ""},
+	"snmp":            {[]string{"SNMP"}, ""},
+	"spooler":         {[]string{"Spooler"}, ""},
+	"winrm":           {[]string{"WinRM"}, ""},
+	"dns":             {[]string{"DNS"}, ""},
+	"ssh":             {[]string{"sshd"}, ""},
+	"upnp":            {[]string{"upnphost"}, ""},
+	"ssdp":            {[]string{"SSDPSRV"}, ""},
+	"windows-update":  {[]string{"wuauserv"}, ""},
+	"event-log":       {[]string{"EventLog"}, ""},
+	"defender":        {[]string{"WinDefend"}, ""},
+	"firewall":        {[]string{"mpssvc"}, ""},
+}
+
+var svcAliases = map[string]string{
+	"sshd": "ssh", "openssh": "ssh", "apache": "apache2", "httpd": "apache2", "ftp-linux": "vsftpd",
+	"smbd": "samba", "smb-linux": "samba", "x2go": "x2goserver", "telnetd": "telnet", "snmpd": "snmp",
+	"avahi-daemon": "avahi", "named": "bind9", "dns-linux": "bind9", "nfs-server": "nfs", "w3svc": "iis",
+	"termservice": "rdp", "remoteregistry": "remote-registry", "print-spooler": "spooler",
+}
+
+// canonSvc normalizes a friendly service name ("sshd" → "ssh").
+func canonSvc(name string) string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if a, ok := svcAliases[n]; ok {
+		return a
+	}
+	return n
+}
+
+// lookupSvc resolves a friendly or literal service name for an OS.
+func lookupSvc(os, name, pkgOverride string) svcDef {
+	n := canonSvc(name)
+	table := linuxServices
+	if os == "windows" {
+		table = windowsServices
+		if n == "ftp" || n == "smb" || n == "dns" {
+			// keep
+		}
+	} else if n == "ftp" {
+		n = "vsftpd"
+	}
+	d, ok := table[n]
+	if !ok {
+		d = svcDef{units: []string{strings.TrimSpace(name)}}
+		if os == "linux" {
+			d.pkg = strings.TrimSpace(name)
+		}
+	}
+	if pkgOverride != "" {
+		d.pkg = pkgOverride
+	}
+	return d
+}
+
+// findSvc returns the first candidate unit that exists on the host.
+func findSvc(h host.Host, d svcDef) (string, host.Service) {
+	for _, u := range d.units {
+		if s, err := h.Service(u); err == nil && s.Exists {
+			return u, s
+		}
+	}
+	return d.units[0], host.Service{}
+}
+
+// pkgName maps a friendly package name to the distro's package.
+func pkgName(distro, name string) string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	switch n {
+	case "firefox":
+		if distro == "debian" {
+			return "firefox-esr"
+		}
+	case "chromium":
+		if distro == "ubuntu" {
+			return "chromium-browser"
+		}
+	case "netcat":
+		return "netcat-traditional"
+	case "john the ripper":
+		return "john"
+	}
+	return n
+}

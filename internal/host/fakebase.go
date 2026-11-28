@@ -1,0 +1,131 @@
+package host
+
+import "strings"
+
+// NewFakeLinux returns a fake Debian-family machine that matches the accounts
+// the check fixtures assume (kestrel is "you", orla is an admin).
+func NewFakeLinux(distro, version string) *Fake {
+	f := newFake("linux", Distro{ID: distro, Version: version})
+	f.users = []User{
+		{Name: "root", UID: 0, GID: 0, Home: "/root", Shell: "/bin/bash", Hash: "!"},
+		{Name: "daemon", UID: 1, GID: 1, Home: "/usr/sbin", Shell: "/usr/sbin/nologin", Hash: "*", Disabled: true},
+		{Name: "www-data", UID: 33, GID: 33, Home: "/var/www", Shell: "/usr/sbin/nologin", Hash: "*", Disabled: true},
+		{Name: "games", UID: 5, GID: 60, Home: "/usr/games", Shell: "/usr/sbin/nologin", Hash: "*", Disabled: true},
+	}
+	f.groups = []Group{{Name: "root", GID: 0}, {Name: "sudo", GID: 27}, {Name: "adm", GID: 4}, {Name: "www-data", GID: 33}}
+	for _, d := range []string{"/root", "/etc", "/home", "/tmp", "/srv", "/var/www/html", "/usr/bin", "/etc/sysctl.d", "/etc/ssh/sshd_config.d", "/etc/cron.d", "/etc/sudoers.d", "/var/spool/cron/crontabs", "/etc/systemd/system", "/etc/apt/apt.conf.d", "/etc/apt/sources.list.d", "/etc/pam.d", "/etc/security", "/etc/lightdm", "/usr/lib/x86_64-linux-gnu/security"} {
+		f.MkdirAll(d, 0o755)
+	}
+	for _, u := range []string{"kestrel", "orla", "tobias", "mina"} {
+		f.UserAdd(UserSpec{Name: u, UID: -1})
+		f.SetPassword(u, "Start#"+u+"1", "fakesalt")
+	}
+	f.GroupAddMember("sudo", "kestrel")
+	f.GroupAddMember("sudo", "orla")
+	files := map[string]string{
+		"/etc/ssh/sshd_config":                "Include /etc/ssh/sshd_config.d/*.conf\n#PermitRootLogin prohibit-password\nKbdInteractiveAuthentication no\nUsePAM yes\nX11Forwarding yes\nPrintMotd no\nSubsystem sftp /usr/lib/openssh/sftp-server\n",
+		"/etc/login.defs":                     "MAIL_DIR\t/var/mail\nPASS_MAX_DAYS\t99999\nPASS_MIN_DAYS\t0\nPASS_WARN_AGE\t7\nUMASK\t022\nENCRYPT_METHOD SHA512\n",
+		"/etc/sysctl.conf":                    "# /etc/sysctl.conf - Configuration file for setting system variables\n#net.ipv4.ip_forward=1\n",
+		"/etc/ufw/ufw.conf":                   "# Set to yes to start on boot.\nENABLED=yes\nLOGLEVEL=low\n",
+		"/etc/default/ufw":                    "IPV6=yes\nDEFAULT_INPUT_POLICY=\"DROP\"\nDEFAULT_OUTPUT_POLICY=\"ACCEPT\"\nDEFAULT_FORWARD_POLICY=\"DROP\"\n",
+		"/etc/ufw/user.rules":                 "*filter\n### RULES ###\n\n### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in\n-A ufw-user-input -p tcp --dport 22 -j ACCEPT\n\n### END RULES ###\nCOMMIT\n",
+		"/etc/pam.d/common-password":          "password\trequisite\t\t\tpam_pwquality.so retry=3\npassword\t[success=1 default=ignore]\tpam_unix.so obscure use_authtok try_first_pass yescrypt\npassword\trequisite\t\t\tpam_deny.so\npassword\trequired\t\t\tpam_permit.so\n",
+		"/etc/pam.d/common-auth":              "auth\t[success=1 default=ignore]\tpam_unix.so nullok\nauth\trequisite\t\t\tpam_deny.so\nauth\trequired\t\t\tpam_permit.so\n",
+		"/etc/security/pwquality.conf":        "# minlen = 8\n# dcredit = 0\n",
+		"/etc/security/faillock.conf":         "# deny = 3\n# unlock_time = 600\n",
+		"/etc/sudoers":                        "Defaults\tenv_reset\nDefaults\tmail_badpass\nroot\tALL=(ALL:ALL) ALL\n%sudo\tALL=(ALL:ALL) ALL\n@includedir /etc/sudoers.d\n",
+		"/etc/passwd":                         "root:x:0:0:root:/root:/bin/bash\n",
+		"/etc/shadow":                         "root:!:19000:0:99999:7:::\n",
+		"/etc/group":                          "root:x:0:\n",
+		"/etc/crontab":                        "SHELL=/bin/sh\n17 *\t* * *\troot\tcd / && run-parts --report /etc/cron.hourly\n",
+		"/etc/timezone":                       "America/Chicago\n",
+		"/etc/apt/sources.list":               "deb http://archive.ubuntu.com/ubuntu jammy main restricted universe\ndeb http://security.ubuntu.com/ubuntu jammy-security main restricted universe\n",
+		"/etc/apt/apt.conf.d/20auto-upgrades": "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n",
+		"/etc/lightdm/lightdm.conf":           "[Seat:*]\nautologin-user=kestrel\nallow-guest=false\n",
+		"/etc/X11/default-display-manager":    "/usr/sbin/lightdm\n",
+		"/etc/bash.bashrc":                    "# System-wide .bashrc\n[ -z \"$PS1\" ] && return\n",
+		"/etc/profile":                        "# /etc/profile\n",
+		"/etc/rc.local":                       "#!/bin/sh -e\nexit 0\n",
+		"/etc/ld.so.preload":                  "",
+		"/etc/hosts":                          "127.0.0.1 localhost\n",
+		"/boot/grub/grub.cfg":                 "set timeout=5\n",
+		"/usr/bin/true":                       "\x7fELF-true",
+		"/bin/sh":                             "\x7fELF-sh",
+	}
+	for p, c := range files {
+		f.WriteFile(p, []byte(c), 0o644)
+	}
+	f.Chmod("/etc/shadow", 0o640)
+	f.Chown("/etc/shadow", "root", "shadow")
+	f.Chmod("/etc/sudoers", 0o440)
+	f.Chmod("/boot/grub/grub.cfg", 0o600)
+	f.Chmod("/usr/bin/true", 0o755)
+	f.Chmod("/bin/sh", 0o755)
+	f.Chmod("/etc/rc.local", 0o755)
+	for _, d := range []string{"/etc/cron.d", "/var/spool/cron/crontabs"} {
+		f.Chmod(d, 0o755)
+	}
+	for _, p := range []string{"openssh-server", "ufw", "sudo", "cron", "apt", "libpam-pwquality"} {
+		f.pkgs[p] = "1.0"
+	}
+	f.AddService("ssh", Auto, true)
+	f.AddService("cron", Auto, true)
+	f.Catalog = map[string]FakePkg{
+		"openssh-server":       {Services: []string{"ssh"}},
+		"vsftpd":               {Services: []string{"vsftpd"}, Files: map[string]string{"/etc/vsftpd.conf": "listen=NO\nlisten_ipv6=YES\nanonymous_enable=NO\nlocal_enable=YES\n#write_enable=YES\nssl_enable=NO\n"}},
+		"apache2":              {Services: []string{"apache2"}, Files: map[string]string{"/etc/apache2/conf-enabled/security.conf": "ServerTokens OS\nServerSignature On\nTraceEnable Off\n", "/etc/apache2/apache2.conf": "<Directory /var/www/>\n\tOptions Indexes FollowSymLinks\n\tAllowOverride None\n\tRequire all granted\n</Directory>\n"}},
+		"nginx":                {Services: []string{"nginx"}, Files: map[string]string{"/etc/nginx/nginx.conf": "http {\n\tsendfile on;\n\t# server_tokens off;\n\tinclude /etc/nginx/sites-enabled/*;\n}\n"}},
+		"samba":                {Services: []string{"smbd"}, Files: map[string]string{"/etc/samba/smb.conf": "[global]\n   workgroup = WORKGROUP\n   map to guest = bad user\n\n[printers]\n   path = /var/tmp\n   guest ok = no\n"}},
+		"default-mysql-server": {Services: []string{"mysql"}, Files: map[string]string{"/etc/mysql/mysql.conf.d/mysqld.cnf": "[mysqld]\nuser = mysql\nbind-address = 127.0.0.1\n"}},
+		"mariadb-server":       {Services: []string{"mariadb"}, Files: map[string]string{"/etc/mysql/mariadb.conf.d/50-server.cnf": "[mysqld]\nbind-address = 127.0.0.1\n"}},
+		"snmpd":                {Services: []string{"snmpd"}},
+		"telnetd":              {Services: []string{"inetd"}},
+		"rsh-server":           {Services: []string{"inetd"}},
+		"nfs-kernel-server":    {Services: []string{"nfs-server"}},
+		"cups":                 {Services: []string{"cups"}},
+		"avahi-daemon":         {Services: []string{"avahi-daemon"}},
+		"x2goserver":           {Services: []string{"x2goserver"}},
+		"bind9":                {Services: []string{"named"}},
+		"ufw":                  {Files: map[string]string{"/etc/ufw/ufw.conf": "ENABLED=no\n"}},
+	}
+	f.Cmds["ufw"] = fakeUFW
+	f.policy["sysctl\x00net.ipv4.tcp_syncookies"] = "1"
+	f.policy["sysctl\x00net.ipv4.ip_forward"] = "0"
+	f.policy["sysctl\x00kernel.randomize_va_space"] = "2"
+	return f
+}
+
+func fakeUFW(f *Fake, args []string) (string, int) {
+	set := func(path, key, val string) {
+		var out []string
+		done := false
+		for _, l := range strings.Split(ReadString(f, path), "\n") {
+			if strings.HasPrefix(l, key+"=") {
+				l, done = key+"="+val, true
+			}
+			out = append(out, l)
+		}
+		if !done {
+			out = append(out, key+"="+val)
+		}
+		fi, _ := f.Stat(path)
+		f.WriteFile(path, []byte(strings.Join(out, "\n")), fi.Mode)
+	}
+	a := strings.Join(args, " ")
+	switch {
+	case a == "enable" || a == "--force enable":
+		set("/etc/ufw/ufw.conf", "ENABLED", "yes")
+	case a == "disable":
+		set("/etc/ufw/ufw.conf", "ENABLED", "no")
+	case strings.HasPrefix(a, "default "):
+		pol := map[string]string{"deny": "DROP", "reject": "REJECT", "allow": "ACCEPT"}[args[1]]
+		dir := "INPUT"
+		if len(args) > 2 && args[2] == "outgoing" {
+			dir = "OUTPUT"
+		}
+		set("/etc/default/ufw", "DEFAULT_"+dir+"_POLICY", `"`+pol+`"`)
+	default:
+		return "fake ufw: unsupported: " + a, 1
+	}
+	return "ok", 0
+}

@@ -1,0 +1,988 @@
+{
+  "$defs": {
+    "check": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "admin.authorized"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Authorized administrator.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "admin.unauthorized"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Account that wrongly has admin rights.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "user.authorized"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Authorized account name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "user.unauthorized"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Account name to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "user.you"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "The (you) account.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "file.prohibited"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "description": "File content when kind is custom.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "kind": {
+                    "default": "media",
+                    "description": "What the file pretends to be.",
+                    "enum": [
+                      "media",
+                      "passwords",
+                      "pii",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Where to plant it. `~/x` is the (you) user's home, `~name/x` another user's.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "firewall.ufw_enabled"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "sysctl.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value, e.g. `1`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "sysctl key, e.g. net.ipv4.tcp_syncookies.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant, e.g. `0`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "package.prohibited"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "package": {
+                    "description": "Package name (john, hydra, nmap, netcat-traditional, ophcrack, aircrack-ng, minetest…).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "package"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "package.required"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "package": {
+                    "description": "Package name. `firefox` becomes firefox-esr on Debian.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "package"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "policy.login_defs"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value, e.g. `\u003c=90`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "login.defs key.",
+                    "enum": [
+                      "PASS_MAX_DAYS",
+                      "PASS_MIN_DAYS",
+                      "PASS_WARN_AGE",
+                      "PASS_MIN_LEN",
+                      "LOGIN_RETRIES",
+                      "ENCRYPT_METHOD",
+                      "UMASK"
+                    ],
+                    "type": "string"
+                  },
+                  "plant": {
+                    "description": "Weak value to plant, e.g. `99999`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ssh.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value: exact (`no`), alternatives (`no|prohibit-password`), or comparison (`\u003c=4`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "sshd_config keyword, e.g. PermitRootLogin.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant, e.g. `yes`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "service.prohibited"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "package": {
+                    "description": "Package that provides it, if Bluefire's table does not know the service (Linux).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "service": {
+                    "description": "Friendly name (ssh, apache2, vsftpd, samba, mysql, telnet, rdp, iis…) or an exact unit/service name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "service"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "service.required"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "package": {
+                    "description": "Package that provides it, if Bluefire's table does not know the service (Linux).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "service": {
+                    "description": "Friendly name (ssh, apache2, vsftpd, samba, mysql, telnet, rdp, iis…) or an exact unit/service name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "service"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "after": {
+          "description": "Ids (usually forensics questions) that should be done first.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "early_penalty": {
+          "description": "Points lost once if this check passes before every id in `after` has passed.",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "group": {
+          "description": "Partial-credit group this check belongs to.",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "hint": {
+          "description": "Extra text for the answer key.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique id of this check.",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "params": {
+          "description": "Parameters of the check type.",
+          "type": "object"
+        },
+        "points": {
+          "description": "Positive for scored checks, negative for penalty checks. Omit for members of a group.",
+          "maximum": 100,
+          "minimum": -100,
+          "type": "integer"
+        },
+        "requires": {
+          "description": "Ids that must pass before this check can score.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "type": {
+          "description": "Check type; see docs/CHECKS.md.",
+          "enum": [
+            "admin.authorized",
+            "admin.unauthorized",
+            "user.authorized",
+            "user.unauthorized",
+            "user.you",
+            "file.prohibited",
+            "firewall.ufw_enabled",
+            "sysctl.setting",
+            "package.prohibited",
+            "package.required",
+            "policy.login_defs",
+            "ssh.setting",
+            "service.prohibited",
+            "service.required"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://bluefire.invalid/schema/scenario-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "auto_penalties": {
+      "description": "Generate penalty checks for authorized users, admins, critical services and required software (default true).",
+      "type": "boolean"
+    },
+    "bind_addr": {
+      "description": "Address inert listeners bind to (default 127.0.0.1; set to a lab-subnet address if you want them visible to scanners).",
+      "pattern": "^[0-9.]+$",
+      "type": "string"
+    },
+    "bluefire": {
+      "const": 1,
+      "description": "Scenario format version.",
+      "type": "integer"
+    },
+    "business_dirs": {
+      "description": "Directories whose files (including media) are business data and must be kept.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/check"
+      },
+      "type": "array"
+    },
+    "difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "type": "string"
+    },
+    "engine": {
+      "additionalProperties": false,
+      "properties": {
+        "interval": {
+          "description": "Seconds between scoring passes.",
+          "maximum": 3600,
+          "minimum": 5,
+          "type": "integer"
+        },
+        "notifications": {
+          "type": "boolean"
+        },
+        "report_port": {
+          "maximum": 65535,
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "scoreboard": {
+          "additionalProperties": false,
+          "properties": {
+            "round_key": {
+              "minLength": 8,
+              "type": "string"
+            },
+            "url": {
+              "pattern": "^https?://",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "round_key"
+          ],
+          "type": "object"
+        },
+        "sounds": {
+          "type": "boolean"
+        },
+        "stop_penalty": {
+          "description": "Points lost each time the scoring engine is found to have been stopped (0 = flag only).",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "time_limit": {
+          "description": "Round length in minutes shown on the report (0 = none).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "firewall": {
+      "enum": [
+        "ufw",
+        "nftables",
+        "firewalld",
+        "iptables",
+        "windows",
+        "none"
+      ],
+      "type": "string"
+    },
+    "groups": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "proportional",
+              "all_or_nothing"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "points"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "type": "string"
+    },
+    "name": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "packages": {
+      "additionalProperties": false,
+      "properties": {
+        "deb_cache": {
+          "description": "Directory of .deb files; when set, nothing is downloaded.",
+          "type": "string"
+        },
+        "msi_cache": {
+          "description": "Directory of .msi/.exe installers for Windows targets.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "penalty_points": {
+      "description": "Size of each generated penalty (default 5).",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pools": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "items": {
+              "$ref": "#/$defs/check"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "pick": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "pick",
+          "from"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "routes_traffic": {
+      "description": "True if the README says this machine forwards packets.",
+      "type": "boolean"
+    },
+    "seed": {
+      "description": "Default seed; `--seed` overrides it.",
+      "type": "integer"
+    },
+    "services": {
+      "additionalProperties": false,
+      "properties": {
+        "critical": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
+    "software": {
+      "additionalProperties": false,
+      "properties": {
+        "authorized_tools": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "required": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
+    "story": {
+      "additionalProperties": false,
+      "properties": {
+        "company": {
+          "type": "string"
+        },
+        "text": {
+          "description": "Scenario story shown at the top of the README.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "target": {
+      "additionalProperties": false,
+      "properties": {
+        "os": {
+          "enum": [
+            "ubuntu",
+            "mint",
+            "debian",
+            "windows",
+            "windows-server"
+          ],
+          "type": "string"
+        },
+        "versions": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "os"
+      ],
+      "type": "object"
+    },
+    "users": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+                "type": "string"
+              },
+              "password": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "standard": {
+          "items": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
+    "vars": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "hex": {
+            "description": "The seed generates this many random bytes, hex-encoded.",
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "int_range": {
+            "description": "[low, high]; the seed picks an integer in the range.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "pick_from": {
+            "description": "The seed picks one of these.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "username": {
+            "description": "The seed picks a plausible account name that is not an authorized user.",
+            "type": "boolean"
+          },
+          "word": {
+            "description": "The seed picks a dictionary word (for weak passwords).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Seeded variables; use as ${name} anywhere below.",
+      "type": "object"
+    },
+    "you": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "bluefire",
+    "id",
+    "name",
+    "target",
+    "you"
+  ],
+  "title": "Bluefire scenario",
+  "type": "object"
+}

@@ -1,0 +1,381 @@
+// Package build applies a resolved scenario to a machine and installs the
+// scoring engine. Everything goes through host.Host, so the whole pipeline
+// also runs against the in-memory fake.
+package build
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"bluefire/internal/check"
+	"bluefire/internal/docs"
+	"bluefire/internal/engine"
+	"bluefire/internal/host"
+	"bluefire/internal/scenario"
+	"bluefire/internal/seal"
+)
+
+// Marker is the file whose presence says "this machine is a disposable practice VM".
+func Marker(goos string) string {
+	if goos == "windows" {
+		return `C:\bluefire-practice-vm`
+	}
+	return "/etc/bluefire-practice-vm"
+}
+
+type Options struct {
+	EngineBin []byte       // the bluefire-engine binary for the target
+	Paths     engine.Paths // where the engine lives on the image
+	DebugPass string       // enables the coach debug view when not empty
+	Cleanup   []string     // extra files to delete at finalize (scenario file, builder binary)
+	KeepTools bool         // skip log/history cleanup (for debugging a scenario)
+	Log       io.Writer
+}
+
+// Result is what a build produced.
+type Result struct {
+	Bundle *seal.Bundle
+	Secret []byte
+}
+
+const journalName = "journal.json"
+
+func logf(o *Options, format string, a ...any) {
+	if o.Log != nil {
+		fmt.Fprintf(o.Log, format+"\n", a...)
+	}
+}
+
+// order returns the checks in injection order: forensics questions go last
+// because they describe state planted by the other checks.
+func order(cs []scenario.CheckDef) []scenario.CheckDef {
+	out := append([]scenario.CheckDef(nil), cs...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return !strings.HasPrefix(out[i].Type, "forensics.") && strings.HasPrefix(out[j].Type, "forensics.")
+	})
+	return out
+}
+
+// Apply plants the scenario on h and installs the engine.
+func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
+	if !host.Exists(h, Marker(h.OS())) {
+		return nil, fmt.Errorf("refusing to build: %s does not exist.\nBluefire deliberately weakens the machine it runs on. Create that file inside a disposable practice VM to confirm this is one", Marker(h.OS()))
+	}
+	if h.OS() != res.Facts.OS {
+		return nil, fmt.Errorf("scenario targets %s but this machine runs %s", res.Scenario.Target.OS, h.OS())
+	}
+	if len(o.EngineBin) == 0 {
+		return nil, fmt.Errorf("no engine binary given")
+	}
+	stash := map[string]map[string]string{"": {}}
+	journal := host.Join(h, o.Paths.Data, journalName)
+	saveJournal := func() {
+		j, _ := json.Marshal(stash)
+		h.WriteFile(journal, j, 0o600)
+	}
+	var done []scenario.CheckDef
+	undo := func() {
+		for i := len(done) - 1; i >= 0; i-- {
+			if m, _ := scenario.Module(&done[i], &res.Facts); m != nil {
+				m.Revert(&check.Ctx{Host: h, Stash: stash[done[i].ID]})
+			}
+		}
+		revertBase(h, stash[""])
+		h.Remove(journal)
+	}
+
+	logf(&o, "== accounts")
+	if err := applyBase(res, h, stash[""], &o); err != nil {
+		revertBase(h, stash[""])
+		return nil, fmt.Errorf("base setup: %w", err)
+	}
+	saveJournal()
+
+	for _, c := range order(res.Checks) {
+		m, _ := scenario.Module(&c, &res.Facts)
+		stash[c.ID] = map[string]string{}
+		logf(&o, "== %s (%s)", c.ID, c.Type)
+		ctx := &check.Ctx{Host: h, Stash: stash[c.ID], Rand: res.Source.Stream("check/" + c.ID)}
+		done = append(done, c)
+		if err := m.Inject(ctx); err != nil {
+			undo()
+			return nil, fmt.Errorf("check %s (%s): inject failed: %w (everything applied so far was reverted)", c.ID, c.Type, err)
+		}
+		saveJournal()
+	}
+
+	// Sanity pass: straight after injection every scored check must fail and
+	// every penalty check must pass, otherwise the image would start with free
+	// points or a standing penalty.
+	var bad []string
+	for _, c := range res.Checks {
+		m, t := scenario.Module(&c, &res.Facts)
+		// Check with sealed params, exactly as the engine will.
+		cc := c
+		if t.Seal != nil {
+			cc.Params = t.Seal(t.WithDefaults(c.Params))
+			m, _ = scenario.Module(&cc, &res.Facts)
+		}
+		st, evd := m.Check(&check.Ctx{Host: h, Stash: stash[c.ID]})
+		want := check.Fail
+		if t.Penalty {
+			want = check.Pass
+		}
+		if st != want {
+			bad = append(bad, fmt.Sprintf("  %s (%s): expected %v right after build, got %v: %s", c.ID, c.Type, want, st, evd))
+		}
+	}
+	if len(bad) > 0 {
+		undo()
+		return nil, fmt.Errorf("the built image would not start in the expected state (reverted):\n%s", strings.Join(bad, "\n"))
+	}
+
+	logf(&o, "== README")
+	if err := writeReadme(res, h); err != nil {
+		undo()
+		return nil, err
+	}
+
+	logf(&o, "== scoring engine")
+	secret := res.Source.Stream("image-secret").Bytes(32)
+	bin := seal.AppendTrailer(o.EngineBin, secret[:16])
+	b := &seal.Bundle{Version: 1, ScenarioID: res.Scenario.ID, Name: res.Scenario.Name, Facts: res.Facts,
+		Groups: res.Groups, Stash: stash, Engine: res.Scenario.Engine, EngineSHA: seal.SHA256Hex(bin)}
+	for _, c := range res.Checks {
+		if t := check.Lookup(c.Type); t != nil && t.Seal != nil {
+			c.Params = t.Seal(t.WithDefaults(c.Params))
+		}
+		b.Checks = append(b.Checks, c)
+	}
+	if o.DebugPass != "" {
+		b.DebugHash = seal.HashAnswer(o.DebugPass, res.Source.Stream("debug-salt").Hex(8))
+	}
+	if err := installEngine(h, o.Paths, bin, secret, b, res); err != nil {
+		undo()
+		return nil, fmt.Errorf("installing the engine: %w", err)
+	}
+	h.Remove(journal)
+	if !o.KeepTools {
+		logf(&o, "== cleanup")
+		cleanup(h, &o)
+	}
+	return &Result{Bundle: b, Secret: secret}, nil
+}
+
+// applyBase makes the accounts the README talks about exist.
+func applyBase(res *scenario.Resolved, h host.Host, st map[string]string, o *Options) error {
+	sc := res.Scenario
+	var created []string
+	defer func() { st["created_users"] = strings.Join(created, ",") }()
+	ensure := func(name string) (bool, error) {
+		if _, ok := host.FindUser(h, name); ok {
+			return false, nil
+		}
+		if err := h.UserAdd(host.UserSpec{Name: name, UID: -1}); err != nil {
+			return false, err
+		}
+		created = append(created, name)
+		return true, nil
+	}
+	r := res.Source.Stream("base")
+	salt := func() string { return r.From("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 16) }
+	admin := host.AdminGroup(h)
+	// The (you) account: created if missing; an existing password is never touched.
+	isNew, err := ensure(sc.You.Name)
+	if err != nil {
+		return err
+	}
+	if isNew && sc.You.Password != "" {
+		if err := h.SetPassword(sc.You.Name, sc.You.Password, salt()); err != nil {
+			return err
+		}
+	}
+	if !host.IsAdmin(h, sc.You.Name) {
+		if err := h.GroupAddMember(admin, sc.You.Name); err != nil {
+			return err
+		}
+	}
+	for _, a := range sc.Users.Admins {
+		if _, err := ensure(a.Name); err != nil {
+			return err
+		}
+		if a.Password != "" {
+			if err := h.SetPassword(a.Name, a.Password, salt()); err != nil {
+				return err
+			}
+		}
+		if !host.IsAdmin(h, a.Name) {
+			if err := h.GroupAddMember(admin, a.Name); err != nil {
+				return err
+			}
+		}
+	}
+	for _, u := range sc.Users.Standard {
+		isNew, err := ensure(u)
+		if err != nil {
+			return err
+		}
+		if isNew {
+			if err := h.SetPassword(u, "Bf!"+r.From("abcdefghjkmnpqrstuvwxyz23456789", 14), salt()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func revertBase(h host.Host, st map[string]string) {
+	for _, u := range strings.Split(st["created_users"], ",") {
+		if u != "" {
+			if _, ok := host.FindUser(h, u); ok {
+				h.UserDel(u)
+			}
+		}
+	}
+}
+
+func desktop(h host.Host, user string) string {
+	return host.Join(h, host.HomeOf(h, user), "Desktop")
+}
+
+func writeReadme(res *scenario.Resolved, h host.Host) error {
+	d := desktop(h, res.Facts.You)
+	p := host.Join(h, d, "README.html")
+	if err := h.WriteFile(p, []byte(docs.ReadmeHTML(res)), 0o644); err != nil {
+		return err
+	}
+	g := res.Facts.You
+	if h.OS() == "windows" {
+		g = ""
+	}
+	h.Chown(d, res.Facts.You, g)
+	h.Chown(p, res.Facts.You, g)
+	return nil
+}
+
+const unitPath = "/etc/systemd/system/bluefire-engine.service"
+
+func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bundle, res *scenario.Resolved) error {
+	if err := h.WriteFile(p.Engine, bin, 0o755); err != nil {
+		return err
+	}
+	if err := h.WriteFile(p.ID, []byte(hex.EncodeToString(secret[16:])+"\n"), 0o600); err != nil {
+		return err
+	}
+	if err := h.WriteFile(p.Bundle, seal.SealBundle(secret, b), 0o600); err != nil {
+		return err
+	}
+	h.Remove(p.State)
+	you := res.Facts.You
+	d := desktop(h, you)
+	if h.OS() == "windows" {
+		link := host.Join(h, d, "Bluefire Score Report.url")
+		h.WriteFile(link, []byte("[InternetShortcut]\r\nURL=file:///"+strings.ReplaceAll(p.Report, `\`, "/")+"\r\n"), 0o644)
+		h.Run("sc.exe", "stop", "BluefireEngine")
+		h.Run("sc.exe", "delete", "BluefireEngine")
+		if out, code, err := h.Run("sc.exe", "create", "BluefireEngine", "binPath=", `"`+p.Engine+`" service`, "start=", "auto", "DisplayName=", "Bluefire Scoring Engine"); err != nil || code != 0 {
+			return fmt.Errorf("sc create: %v %s", err, out)
+		}
+		h.Run("sc.exe", "failure", "BluefireEngine", "reset=", "0", "actions=", "restart/5000/restart/5000/restart/5000")
+		h.Run("sc.exe", "description", "BluefireEngine", "Scores this practice image. Stopping it is recorded.")
+		h.Run("sc.exe", "start", "BluefireEngine")
+		return nil
+	}
+	unit := "[Unit]\nDescription=Bluefire scoring engine (practice image)\nAfter=multi-user.target\n\n[Service]\nExecStart=" + p.Engine + " run\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n"
+	if err := h.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+		return err
+	}
+	link := d + "/ScoreReport.desktop"
+	h.WriteFile(link, []byte("[Desktop Entry]\nType=Link\nName=Bluefire Score Report\nIcon=text-html\nURL=file://"+p.Report+"\n"), 0o755)
+	h.Chown(link, you, you)
+	h.Run("systemctl", "daemon-reload")
+	if err := h.ServiceSet("bluefire-engine.service", host.Auto, host.Bool(true)); err != nil {
+		// No running systemd (container build): the unit is enabled for the next boot.
+		h.Run("systemctl", "enable", "bluefire-engine.service")
+	}
+	return nil
+}
+
+// cleanup removes what would give the answers away: histories, the build
+// inputs, and the log entries the build itself produced.
+func cleanup(h host.Host, o *Options) {
+	for _, f := range o.Cleanup {
+		h.Remove(f)
+	}
+	if h.OS() == "windows" {
+		us, _ := h.Users()
+		for _, u := range us {
+			h.Remove(host.Join(h, host.HomeOf(h, u.Name), `AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`))
+		}
+		for _, l := range []string{"Security", "System", "Application", "Windows PowerShell", "Microsoft-Windows-PowerShell/Operational"} {
+			h.Run("wevtutil.exe", "cl", l)
+		}
+		return
+	}
+	us, _ := h.Users()
+	for _, u := range us {
+		if u.Home == "" || u.Home == "/" || !host.Exists(h, u.Home) {
+			continue
+		}
+		for _, f := range []string{".bash_history", ".zsh_history", ".python_history", ".lesshst", ".sudo_as_admin_successful", ".local/share/fish/fish_history", ".mysql_history", ".viminfo", ".wget-hsts"} {
+			h.Remove(u.Home + "/" + f)
+		}
+	}
+	for _, l := range []string{"/var/log/auth.log", "/var/log/apt/history.log", "/var/log/apt/term.log", "/var/log/dpkg.log", "/var/log/syslog", "/var/log/ufw.log", "/var/log/lastlog", "/var/log/faillog", "/var/log/alternatives.log"} {
+		if fi, err := h.Stat(l); err == nil && !fi.IsDir {
+			h.WriteFile(l, nil, fi.Mode)
+		}
+	}
+	if names, err := h.List("/var/log"); err == nil {
+		for _, n := range names {
+			if strings.HasSuffix(n, ".gz") || strings.HasSuffix(n, ".1") || strings.HasSuffix(n, ".old") {
+				h.Remove("/var/log/" + n)
+			}
+		}
+	}
+	h.Run("journalctl", "--rotate")
+	h.Run("journalctl", "--vacuum-time=1s")
+	h.Run("apt-get", "clean")
+}
+
+// Revert undoes a build using the sealed bundle on the image.
+func Revert(h host.Host, p engine.Paths, b *seal.Bundle, log io.Writer) []error {
+	var errs []error
+	if h.OS() == "windows" {
+		h.Run("sc.exe", "stop", "BluefireEngine")
+		h.Run("sc.exe", "delete", "BluefireEngine")
+	} else {
+		h.ServiceSet("bluefire-engine.service", host.Disabled, host.Bool(false))
+		h.Remove(unitPath)
+		h.Run("systemctl", "daemon-reload")
+	}
+	cs := order(b.Checks)
+	for i := len(cs) - 1; i >= 0; i-- {
+		m, _ := scenario.Module(&cs[i], &b.Facts)
+		if m == nil {
+			continue
+		}
+		if log != nil {
+			fmt.Fprintf(log, "== revert %s (%s)\n", cs[i].ID, cs[i].Type)
+		}
+		st := b.Stash[cs[i].ID]
+		if st == nil {
+			st = map[string]string{}
+		}
+		if err := m.Revert(&check.Ctx{Host: h, Stash: st}); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", cs[i].ID, err))
+		}
+	}
+	d := desktop(h, b.Facts.You)
+	for _, f := range []string{"README.html", "ScoreReport.desktop", "Bluefire Score Report.url"} {
+		h.Remove(host.Join(h, d, f))
+	}
+	revertBase(h, b.Stash[""])
+	h.RemoveAll(p.Dir)
+	h.RemoveAll(p.Data)
+	return errs
+}
