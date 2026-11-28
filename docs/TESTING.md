@@ -10,7 +10,7 @@
 | Real Linux, scoreboard and coverage | `test/docker/m5.sh` | an image reports to the scoreboard, coverage mode reports a fix script as 100 %, scoring continues with the scoreboard gone |
 | Real Linux, virtual machine | `test/vm/qemu.sh <cloud-image> <scenario> <fix-script>` | the same in a real VM, plus a reboot: the engine restarts by itself and keeps its score |
 | Windows registry API | Wine, `bluefire.exe selftest --no-accounts --only win.…` | the registry-backed Windows checks against a real Win32 registry implementation |
-| Real Windows | CI job `windows` (Server 2022), `test/vm/windows/Vagrantfile` | every Windows check module's lifecycle; a full image build is **not** covered, see below |
+| Real Windows | CI job `windows` (Server 2022): `selftest` and `test/windows/e2e.ps1`; `test/vm/windows/Vagrantfile` | every Windows check module's lifecycle and a full image build end to end |
 
 The lifecycle harness (`internal/check/harness.go`) runs, for every fixture of
 every type:
@@ -49,7 +49,7 @@ See `test/out/final/*.log` for the raw logs of the last full run.
 | Linux Mint 21.3 | container | 81 / 0 / 2 | `mint21-ssh-medium`: 0 → 114/114 → 109 after stopping ssh |
 | Linux Mint 22 | container (see note) | 81 / 0 / 2 | `mint22-ftp-hard`: 0 → 161/161 → 155 after stopping vsftpd |
 | Windows registry checks | Wine | 11 passed, 0 failed | not applicable |
-| Windows Server 2022 | GitHub Actions runner (real Windows) | 45 passed, 0 failed, 2 skipped | not run (fake-host tests only) |
+| Windows Server 2022 | GitHub Actions runner (real Windows) | 45 passed, 0 failed, 2 skipped | `windows11-easy`: service running, 0 → 75/75 → 70 after demoting an administrator; 70 after a service restart |
 | Windows 10/11, Server 2019 | not run | not run | not run (fake-host tests only) |
 
 The two skipped fixtures are `package.outdated` and `browser.not_snap`.
@@ -73,16 +73,18 @@ Notes:
 
 ## What has not been verified, and why
 
-* **A full Windows image.** The CI `windows` job runs `bluefire selftest` on a
-  real Windows Server 2022 machine: all 45 Windows module lifecycles pass
-  (accounts, services, security and audit policy, registry, firewall,
-  Defender, IIS, shares, ACLs, scheduled tasks, WMI, forensics). Its first
-  run found three defects, now fixed: uninstall-command quoting, starting a
-  service that is already running, and stopping one that is still starting.
-  **Not** run on real Windows: `bluefire build --apply` end to end, the
-  scoring engine as a Windows service, notifications, and anything on
-  Windows 10/11 or Server 2019. Those are covered only by the in-memory
-  Windows host and cross-compilation.
+* **Windows beyond Server 2022.** The CI `windows` job runs on a real Windows
+  Server 2022 machine: `bluefire selftest` (all 45 Windows module lifecycles)
+  and `test/windows/e2e.ps1` (a full build of `windows11-easy`, the engine as
+  a Windows service, clean score, fix script, penalty, service restart).
+  Those first real runs found five defects, now fixed: uninstall-command
+  quoting, starting a service that is already running, stopping one that is
+  still starting, a folder permission change that stopped the engine service
+  from starting, and service registration quoting. **Not** run on real
+  machines: Windows 10/11, Server 2019, the `winserver2022-medium` scenario
+  (needs IIS and FTP installed), a reboot of a built Windows image, and
+  desktop notifications. Also unverified: where Windows puts the profile of
+  an account that Bluefire created and gave files to before its first logon.
 * **Desktop sessions.** Notifications (`notify-send`), sounds and the desktop
   shortcut were not seen on a real desktop. dconf checks were verified with
   the real `dconf` tool in a container, not in a logged-in GNOME/Cinnamon session.

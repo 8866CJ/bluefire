@@ -150,3 +150,7 @@ An outside review of the finished code (28 findings) led to these changes:
 ## D34. Update to D17: Windows check modules now run on real Windows
 - After publishing, the CI `windows` job ran `bluefire selftest` on a real Windows Server 2022 machine. 43 of 45 lifecycles passed on the first run; three defects were fixed and all 45 pass.
 - Still not run on real Windows: a full image build, the engine as a service, and Windows 10/11.
+
+## D35. Full Windows image build verified on Windows Server 2022
+- CI now builds `windows11-easy` end to end on a real Windows Server 2022 machine (see docs/TESTING.md). Two more defects were found and fixed: the engine folder's permissions were being reset file by file, which left the service unable to start, and the service's registered command line carried stray quotes.
+- Windows 10/11 and Server 2019 remain unverified on real machines.

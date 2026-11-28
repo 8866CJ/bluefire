@@ -186,9 +186,8 @@ Notes for Windows images:
   settings). Windows does not let a program turn it off.
 * Installing extra programs needs installers in an `msi_cache` folder (see
   [section 8](#8-working-fully-offline)). Windows features need nothing.
-* A full Windows image build has not been run on real Windows by the authors
-  (the individual checks have). Read
-  [section 12](#12-what-is-tested-and-what-is-not) before relying on it.
+* Windows has been tested on Windows Server 2022 only, not on Windows 10/11.
+  Read [section 12](#12-what-is-tested-and-what-is-not) before relying on it.
 
 ### Before you hand the image out
 
@@ -416,12 +415,15 @@ Full detail is in [docs/TESTING.md](docs/TESTING.md). In short:
   containers, and on Debian 12 in a real virtual machine including a reboot.
   The container image used for Mint 22 identifies itself as Ubuntu 24.04, so
   Mint 22 is only confirmed that far.
-* **Windows: check modules tested on real Windows Server 2022; the full
-  build is not.** In CI, every Windows check module's lifecycle (45 runs)
-  passes on a real Windows Server 2022 machine. Building a whole image and
-  running the scoring service have only been run on a simulated Windows host,
-  and nothing has been run on Windows 10 or 11. Try your first Windows image
-  in a throwaway VM; a Vagrantfile is in `test/vm/windows/`.
+* **Windows: tested on real Windows Server 2022, not on Windows 10/11.**
+  In CI, on a real Windows Server 2022 machine, every Windows check module's
+  lifecycle passes (45 runs), and a full image build passes end to end:
+  build `windows11-easy`, scoring service installed and running, clean score
+  0, reference fix script to 75/75, penalty when an authorized administrator
+  is demoted, score kept across a service restart. Not yet run on real
+  hardware: Windows 10/11 themselves, Server 2019, the `winserver2022-medium`
+  scenario (it needs IIS and FTP installed), and a reboot of a built image.
+  Try your first image in a throwaway VM; a Vagrantfile is in `test/vm/windows/`.
 * **Desktop behaviour** (notifications, sounds, the shortcut) has not been
   seen on a real desktop session.
 * The tamper resistance is deliberate obfuscation plus integrity checks, not
