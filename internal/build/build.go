@@ -33,6 +33,7 @@ type Options struct {
 	DebugPass string       // enables the coach debug view when not empty
 	Cleanup   []string     // extra files to delete at finalize (scenario file, builder binary)
 	KeepTools bool         // skip log/history cleanup (for debugging a scenario)
+	Start     bool         // start the engine now instead of at the next boot (testing)
 	Log       io.Writer
 }
 
@@ -154,7 +155,7 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	if o.DebugPass != "" {
 		b.DebugHash = seal.HashAnswer(o.DebugPass, res.Source.Stream("debug-salt").Hex(8))
 	}
-	if err := installEngine(h, o.Paths, bin, secret, b, res); err != nil {
+	if err := installEngine(h, o.Paths, bin, secret, b, res, o.Start); err != nil {
 		undo()
 		return nil, fmt.Errorf("installing the engine: %w", err)
 	}
@@ -189,8 +190,15 @@ func applyBase(res *scenario.Resolved, h host.Host, st map[string]string, o *Opt
 	if err != nil {
 		return err
 	}
-	if isNew && sc.You.Password != "" {
-		if err := h.SetPassword(sc.You.Name, sc.You.Password, salt()); err != nil {
+	if isNew {
+		// A new account needs a password to be usable. Use the scenario's, or
+		// generate one from the seed and tell the author.
+		pw := sc.You.Password
+		if pw == "" {
+			pw = "Bf-" + r.From("abcdefghjkmnpqrstuvwxyz", 6) + "-" + r.From("23456789", 4)
+			logf(o, "   created the (you) account %s with generated password %s (set you.password to choose it)", sc.You.Name, pw)
+		}
+		if err := h.SetPassword(sc.You.Name, pw, salt()); err != nil {
 			return err
 		}
 	}
@@ -238,9 +246,7 @@ func revertBase(h host.Host, st map[string]string) {
 	}
 }
 
-func desktop(h host.Host, user string) string {
-	return host.Join(h, host.HomeOf(h, user), "Desktop")
-}
+func desktop(h host.Host, user string) string { return host.DesktopOf(h, user) }
 
 func writeReadme(res *scenario.Resolved, h host.Host) error {
 	d := desktop(h, res.Facts.You)
@@ -259,7 +265,7 @@ func writeReadme(res *scenario.Resolved, h host.Host) error {
 
 const unitPath = "/etc/systemd/system/bluefire-engine.service"
 
-func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bundle, res *scenario.Resolved) error {
+func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bundle, res *scenario.Resolved, start bool) error {
 	if err := h.WriteFile(p.Engine, bin, 0o755); err != nil {
 		return err
 	}
@@ -270,9 +276,15 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 		return err
 	}
 	h.Remove(p.State)
+	h.Remove(p.Anchor)
 	you := res.Facts.You
 	d := desktop(h, you)
 	if h.OS() == "windows" {
+		// Only SYSTEM and Administrators may touch the engine and its data.
+		for _, dir := range []string{p.Dir, p.Data} {
+			h.Run("icacls.exe", dir, "/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "/T", "/Q")
+		}
+		h.Run("icacls.exe", p.Dir, "/grant", "Users:(RX)", "/Q")
 		link := host.Join(h, d, "Bluefire Score Report.url")
 		h.WriteFile(link, []byte("[InternetShortcut]\r\nURL=file:///"+strings.ReplaceAll(p.Report, `\`, "/")+"\r\n"), 0o644)
 		h.Run("sc.exe", "stop", "BluefireEngine")
@@ -282,7 +294,9 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 		}
 		h.Run("sc.exe", "failure", "BluefireEngine", "reset=", "0", "actions=", "restart/5000/restart/5000/restart/5000")
 		h.Run("sc.exe", "description", "BluefireEngine", "Scores this practice image. Stopping it is recorded.")
-		h.Run("sc.exe", "start", "BluefireEngine")
+		if start {
+			h.Run("sc.exe", "start", "BluefireEngine")
+		}
 		return nil
 	}
 	unit := "[Unit]\nDescription=Bluefire scoring engine (practice image)\nAfter=multi-user.target\n\n[Service]\nExecStart=" + p.Engine + " run\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n"
@@ -293,8 +307,14 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 	h.WriteFile(link, []byte("[Desktop Entry]\nType=Link\nName=Bluefire Score Report\nIcon=text-html\nURL=file://"+p.Report+"\n"), 0o755)
 	h.Chown(link, you, you)
 	h.Run("systemctl", "daemon-reload")
-	if err := h.ServiceSet("bluefire-engine.service", host.Auto, host.Bool(true)); err != nil {
-		// No running systemd (container build): the unit is enabled for the next boot.
+	// The engine is enabled for the next boot but not started: a template that
+	// keeps running after the build must not eat into every clone's round time
+	// or give all clones the same instance id.
+	var active *bool
+	if start {
+		active = host.Bool(true)
+	}
+	if err := h.ServiceSet("bluefire-engine.service", host.Auto, active); err != nil {
 		h.Run("systemctl", "enable", "bluefire-engine.service")
 	}
 	return nil
@@ -328,6 +348,13 @@ func cleanup(h host.Host, o *Options) {
 	for _, l := range []string{"/var/log/auth.log", "/var/log/apt/history.log", "/var/log/apt/term.log", "/var/log/dpkg.log", "/var/log/syslog", "/var/log/ufw.log", "/var/log/lastlog", "/var/log/faillog", "/var/log/alternatives.log"} {
 		if fi, err := h.Stat(l); err == nil && !fi.IsDir {
 			h.WriteFile(l, nil, fi.Mode)
+		}
+	}
+	if names, err := h.List("/var/log/apt"); err == nil {
+		for _, n := range names {
+			if strings.HasSuffix(n, ".xz") || strings.HasSuffix(n, ".gz") {
+				h.Remove("/var/log/apt/" + n)
+			}
 		}
 	}
 	if names, err := h.List("/var/log"); err == nil {

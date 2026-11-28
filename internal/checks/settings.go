@@ -12,23 +12,27 @@ import (
 func ev2(format string, a ...any) error { return fmt.Errorf(format, a...) }
 
 // setFile is the competitor-side helper used by fixtures: set key in a file.
-func setFile(h host.Host, s confStyle, path, key, value string) error {
+func setFile(h host.Host, s kv, path, key, value string) error {
 	return writeKeep(h, path, s.set(host.ReadString(h, path), key, value), 0o644)
 }
 
-// confModule scores one key in one key/value config file.
+// confModule scores one key in one config file. With keep set it is the
+// penalty form: the key must keep satisfying the expectation.
 type confModule struct {
 	what    string // "SSH daemon", "login.defs"
 	path    string
-	style   confStyle
+	style   kv
 	key     string
 	expect  string
-	plant   string
+	plant   string                           // scored: the bad value to plant; keep: a good value to ensure
 	def     string                           // value in effect when the key is absent
 	read    func(h host.Host) (string, bool) // optional override of the effective-value reader
 	after   func(c *Ctx)                     // optional hook after writing (reload a daemon)
+	pkg     string                           // package to install first if the file is missing
+	keep    bool
 	dedupe  string
 	fixHint string
+	prose   string
 }
 
 func (m *confModule) effective(h host.Host) (string, bool) {
@@ -38,15 +42,53 @@ func (m *confModule) effective(h host.Host) (string, bool) {
 	return m.style.get(host.ReadString(h, m.path), m.key)
 }
 
+// key identifies the setting by file, section and key, so that a dedicated
+// check and a generic config check on the same line can never both score.
+func (m *confModule) dedupeKey() string {
+	if !strings.HasPrefix(m.path, "/") && !strings.Contains(m.path, `:\`) {
+		return m.dedupe
+	}
+	section := ""
+	if ini, ok := m.style.(iniStyle); ok {
+		section = strings.ToLower(ini.section)
+	}
+	return "conf:" + strings.ToLower(m.path) + ":" + section + ":" + strings.ToLower(m.key)
+}
+
 func (m *confModule) Describe() Desc {
+	var pre []string
+	if m.pkg != "" {
+		pre = []string{"install package " + m.pkg + " if missing"}
+	}
+	if m.keep {
+		return Desc{Title: ev("%s: %s no longer %s", m.what, m.key, expectText(m.expect)),
+			Fix:     ev("The README requires %s to stay %s in %s. Put it back.%s", m.key, expectText(m.expect), m.path, m.fixHint),
+			Changes: append(pre, ev("ensure %s is %q in %s", m.key, m.plant, m.path)), Dedupe: m.dedupeKey(), Prose: m.prose}
+	}
 	return Desc{Title: ev("%s: %s set to %s", m.what, m.key, expectText(m.expect)),
-		Fix:     ev("In %s set `%s%s<value>` so that the value is %s.%s", m.path, m.key, m.style.sep, expectText(m.expect), m.fixHint),
-		Changes: []string{ev("set %s to %q in %s", m.key, m.plant, m.path)}, Dedupe: m.dedupe}
+		Fix:     ev("In %s set `%s%s<value>` so that the value is %s.%s", m.path, m.key, m.style.sepText(), expectText(m.expect), m.fixHint),
+		Changes: append(pre, ev("set %s to %q in %s", m.key, m.plant, m.path)), Dedupe: m.dedupeKey(), Prose: m.prose}
 }
 
 func (m *confModule) Inject(c *Ctx) error {
-	if matches(m.expect, m.plant) {
+	if matches(m.expect, m.plant) != m.keep {
+		if m.keep {
+			return ev2("value %q does not satisfy the expectation %q", m.plant, m.expect)
+		}
 		return ev2("planted value %q already satisfies the expectation %q", m.plant, m.expect)
+	}
+	if m.pkg != "" && !host.Exists(c.Host, m.path) {
+		if ok, _, _ := c.Host.Package(m.pkg); !ok {
+			c.Stash["installed"] = m.pkg
+		}
+		if err := c.Host.PkgInstall(m.pkg); err != nil {
+			return err
+		}
+	}
+	if m.keep {
+		if v, ok := m.effective(c.Host); (ok && matches(m.expect, v)) || (!ok && m.def != "" && matches(m.expect, m.def)) {
+			return nil // already good; nothing to change
+		}
 	}
 	if err := plantConf(c, m.style, m.path, m.key, m.plant); err != nil {
 		return err
@@ -75,10 +117,13 @@ func (m *confModule) Check(c *Ctx) (check.State, string) {
 }
 
 func (m *confModule) Revert(c *Ctx) error {
+	if p := c.Stash["installed"]; p != "" {
+		return c.Host.PkgRemove(p)
+	}
 	if err := revertConf(c, m.style, m.path, m.key); err != nil {
 		return err
 	}
-	if m.after != nil {
+	if m.after != nil && c.Stash["orig"] != "" {
 		m.after(c)
 	}
 	return nil

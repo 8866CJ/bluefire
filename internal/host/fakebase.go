@@ -1,6 +1,9 @@
 package host
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // NewFakeLinux returns a fake Debian-family machine that matches the accounts
 // the check fixtures assume (kestrel is "you", orla is an admin).
@@ -51,6 +54,8 @@ func NewFakeLinux(distro, version string) *Fake {
 		"/boot/grub/grub.cfg":                 "set timeout=5\n",
 		"/usr/bin/true":                       "\x7fELF-true",
 		"/bin/sh":                             "\x7fELF-sh",
+		"/usr/bin/find":                       "\x7fELF-find",
+		"/etc/pam.d/common-session":           "session\t[default=1]\t\t\tpam_permit.so\nsession\trequired\tpam_unix.so\n",
 	}
 	for p, c := range files {
 		f.WriteFile(p, []byte(c), 0o644)
@@ -58,9 +63,11 @@ func NewFakeLinux(distro, version string) *Fake {
 	f.Chmod("/etc/shadow", 0o640)
 	f.Chown("/etc/shadow", "root", "shadow")
 	f.Chmod("/etc/sudoers", 0o440)
+	f.Chmod("/etc/ufw/user.rules", 0o640)
 	f.Chmod("/boot/grub/grub.cfg", 0o600)
 	f.Chmod("/usr/bin/true", 0o755)
 	f.Chmod("/bin/sh", 0o755)
+	f.Chmod("/usr/bin/find", 0o755)
 	f.Chmod("/etc/rc.local", 0o755)
 	for _, d := range []string{"/etc/cron.d", "/var/spool/cron/crontabs"} {
 		f.Chmod(d, 0o755)
@@ -79,8 +86,7 @@ func NewFakeLinux(distro, version string) *Fake {
 		"default-mysql-server": {Services: []string{"mysql"}, Files: map[string]string{"/etc/mysql/mysql.conf.d/mysqld.cnf": "[mysqld]\nuser = mysql\nbind-address = 127.0.0.1\n"}},
 		"mariadb-server":       {Services: []string{"mariadb"}, Files: map[string]string{"/etc/mysql/mariadb.conf.d/50-server.cnf": "[mysqld]\nbind-address = 127.0.0.1\n"}},
 		"snmpd":                {Services: []string{"snmpd"}},
-		"telnetd":              {Services: []string{"inetd"}},
-		"rsh-server":           {Services: []string{"inetd"}},
+		"openbsd-inetd":        {Services: []string{"inetd"}},
 		"nfs-kernel-server":    {Services: []string{"nfs-server"}},
 		"cups":                 {Services: []string{"cups"}},
 		"avahi-daemon":         {Services: []string{"avahi-daemon"}},
@@ -89,6 +95,19 @@ func NewFakeLinux(distro, version string) *Fake {
 		"ufw":                  {Files: map[string]string{"/etc/ufw/ufw.conf": "ENABLED=no\n"}},
 	}
 	f.Cmds["ufw"] = fakeUFW
+	f.Cmds["mysql"] = fakeMySQL
+	f.Cmds["apt-get"] = func(f *Fake, a []string) (string, int) {
+		// only "install [-y …] pkg=version" is understood
+		for _, x := range a {
+			if n, v, ok := strings.Cut(x, "="); ok && len(a) > 0 && a[0] == "install" {
+				f.pkgs[n] = v
+				return "", 0
+			}
+		}
+		return "", 1
+	}
+	f.Cmds["apt-mark"] = func(*Fake, []string) (string, int) { return "", 0 }
+	f.pkgs["lightdm"] = "1.0"
 	f.policy["sysctl\x00net.ipv4.tcp_syncookies"] = "1"
 	f.policy["sysctl\x00net.ipv4.ip_forward"] = "0"
 	f.policy["sysctl\x00kernel.randomize_va_space"] = "2"
@@ -124,8 +143,77 @@ func fakeUFW(f *Fake, args []string) (string, int) {
 			dir = "OUTPUT"
 		}
 		set("/etc/default/ufw", "DEFAULT_"+dir+"_POLICY", `"`+pol+`"`)
+	case len(args) >= 2 && (args[0] == "allow" || (args[0] == "delete" && args[1] == "allow")):
+		spec := args[len(args)-1]
+		port, proto, _ := strings.Cut(spec, "/")
+		cur := ReadString(f, "/etc/ufw/user.rules")
+		rule := "### tuple ### allow " + proto + " " + port + " 0.0.0.0/0 any 0.0.0.0/0 in\n-A ufw-user-input -p " + proto + " --dport " + port + " -j ACCEPT\n\n"
+		if args[0] == "allow" {
+			if !strings.Contains(cur, rule) {
+				cur = strings.Replace(cur, "### END RULES ###", rule+"### END RULES ###", 1)
+			}
+		} else {
+			cur = strings.Replace(cur, rule, "", 1)
+		}
+		f.WriteFile("/etc/ufw/user.rules", []byte(cur), 0o640)
+	case a == "reload":
 	default:
 		return "fake ufw: unsupported: " + a, 1
 	}
 	return "ok", 0
+}
+
+// fakeMySQL understands just the statements the mysql.account check issues.
+func fakeMySQL(f *Fake, args []string) (string, int) {
+	if _, ok := f.svcs["mysql"]; !ok {
+		if _, ok := f.svcs["mariadb"]; !ok {
+			return "ERROR 2002: Can't connect to local server", 1
+		}
+	}
+	q := args[len(args)-1]
+	acct := func() string {
+		a := strings.Index(q, "'")
+		b := strings.Index(q[a:], " ")
+		if b < 0 {
+			return q[a:]
+		}
+		return q[a : a+b]
+	}
+	switch {
+	case strings.HasPrefix(q, "CREATE USER"):
+		pw := "x"
+		if strings.HasSuffix(q, "IDENTIFIED BY ''") {
+			pw = ""
+		}
+		f.policy["mysql\x00"+acct()] = pw
+	case strings.HasPrefix(q, "DROP USER"):
+		delete(f.policy, "mysql\x00"+strings.TrimPrefix(acct(), "IF EXISTS "))
+		if i := strings.LastIndex(q, " "); i > 0 {
+			delete(f.policy, "mysql\x00"+q[i+1:])
+		}
+	case strings.HasPrefix(q, "SELECT COUNT"):
+		n := 0
+		for k, pw := range f.policy {
+			if !strings.HasPrefix(k, "mysql\x00") {
+				continue
+			}
+			a := strings.TrimPrefix(k, "mysql\x00")
+			switch {
+			case strings.Contains(q, "Host NOT IN"):
+				if strings.HasPrefix(a, "'root'@") && a != "'root'@'localhost'" && a != "'root'@'127.0.0.1'" {
+					n++
+				}
+			case strings.Contains(q, "authentication_string=''"):
+				if a == "'root'@'127.0.0.1'" && pw == "" {
+					n++
+				}
+			case strings.Contains(q, "User=''"):
+				if strings.HasPrefix(a, "''@") {
+					n++
+				}
+			}
+		}
+		return fmt.Sprint(n), 0
+	}
+	return "", 0
 }

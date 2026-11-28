@@ -36,20 +36,23 @@ $X /root/build/bluefire selftest ${ONLY:+--only "$ONLY"}
 [ -n "$SCN" ] || exit 0
 echo "=== $BASE: end to end with $(basename "$SCN")"
 $DOCKER cp "$SCN" "$NAME:/root/build/scenario.yaml"
-$DOCKER cp "$FIX" "$NAME:/root/fix.sh"
-MAX=$("$BIN/bluefire" validate "$SCN" | sed -n 's/.*maximum score \([0-9]*\).*/\1/p')
-$X /root/build/bluefire build /root/build/scenario.yaml --apply --debug-pass coach >/dev/null
+$X mkdir -p /root/fix
+$DOCKER cp "$(dirname "$FIX")/lib.sh" "$NAME:/root/fix/lib.sh"
+$DOCKER cp "$FIX" "$NAME:/root/fix/fix.sh"
+MAX=$("$BIN/bluefire" validate "$SCN" ${SEED:+--seed "$SEED"} | sed -n 's/.*maximum score \([0-9]*\).*/\1/p')
+$X /root/build/bluefire build /root/build/scenario.yaml --apply --debug-pass coach ${SEED:+--seed "$SEED"} > /tmp/bf-build-$$.log 2>&1 || { tail -15 /tmp/bf-build-$$.log; echo "FAIL: build"; exit 1; }
 [ -z "$($X ls /root/build)" ] || { echo "FAIL: build tools left on the image"; exit 1; }
 score() { $X /opt/bluefire/bluefire-engine once | sed 's/ points.*//'; }
-expect() { got=$(score); [ "$got" = "$2" ] || { echo "FAIL: $1: score $got, want $2"; $X /opt/bluefire/bluefire-engine debug coach | sed 's/<[^>]*>/ /g' | grep -E ' (pass|fail) ' | head -60; exit 1; }; echo "ok: $1 = $got"; }
+expect() { got=$(score); [ "$got" = "$2" ] || { echo "FAIL: $1: score $got, want $2"; $X /opt/bluefire/bluefire-engine debug coach | sed 's/<[^>]*>/ /g' | grep -E ' fail ' | head -40; exit 1; }; echo "ok: $1 = $got"; }
 sleep 2
 expect "clean image" 0
 LEAK=$($X grep -rIl -e 'user\.unauthorized' -e 'ssh\.setting' -e 'forensics\.' /etc /opt /var/lib /var/log /home /root /tmp 2>/dev/null || true)
 [ -z "$LEAK" ] || { echo "FAIL: plaintext answers on the image: $LEAK"; exit 1; }
 echo "ok: no plaintext check definitions on the image"
-$X sh /root/fix.sh >/dev/null 2>&1 || true
+$X sh /root/fix/fix.sh >/dev/null 2>&1 || true
 expect "after fix script" "$MAX"
 CRIT=${CRIT:-ssh}
-$X systemctl stop "$CRIT" "$CRIT.socket" 2>/dev/null || $X systemctl stop "$CRIT"
+$X systemctl stop "$CRIT.socket" 2>/dev/null || true
+$X systemctl stop "$CRIT"
 got=$(score); [ "$got" -lt "$MAX" ] || { echo "FAIL: stopping $CRIT cost nothing"; exit 1; }
 echo "ok: stopping $CRIT → $got (penalty applied)"

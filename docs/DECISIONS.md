@@ -62,3 +62,87 @@ Deviations from the original spec are marked **DEVIATION**.
 - **Choice:** update = JSON body + `HMAC-SHA256(HKDF(round_key, team_id), body)`, with a sequence number and timestamp.
 - **Considered:** Ed25519 per image with enrollment (more ceremony for a coach setting up 6 VMs); TLS (certificate management in an air-gapped lab).
 - **Why:** simple to set up; a leaked key only lets someone in the lab spoof scores, which the coach can cross-check against the image's own report.
+
+## D15. Licence: MIT
+- **Choice:** MIT. No Dark-Blue code (or any other project's code) was used, so GPL-3.0 is not required.
+- **Considered:** GPL-3.0 (matches the reference project), Apache-2.0.
+- **Why:** shortest licence a school can read; no obstacle to a coach adapting it.
+
+## D16. Real-OS tests run in non-privileged systemd containers, plus a QEMU script
+- **Choice:** `test/docker/` boots systemd with SYS_ADMIN/NET_ADMIN but not `--privileged`; `test/vm/qemu.sh` covers a real VM.
+- **Considered:** privileged containers (would let a sysctl test change the test machine's kernel settings); VMs only (slow, large downloads).
+- **Why:** safe on a developer's or CI machine, fast, and it still exercises real users, packages, services, PAM, UFW and MariaDB.
+
+## D17. **DEVIATION** — Windows support is implemented but not run on real Windows
+- **Why:** no Windows image, Vagrant or working VirtualBox was available where this was built. See docs/TESTING.md for exactly what was and was not exercised. The Vagrantfile and CI job exist so the first real run is one command.
+
+## D18. Forensics answers come from scenario variables, not from probing the host
+- **Choice:** a question's accepted answers are parameters (usually `${vars}` shared with the check that plants the evidence); `forensics.base64` and `forensics.sha256` plant their own evidence.
+- **Considered:** deriving answers at build time by inspecting the machine.
+- **Why:** the answer key can be produced on the author's machine without building, and is identical for the same seed. Answers are sealed as PBKDF2 hashes.
+
+## D19. README difficulty rule
+- **Choice:** `easy` lists services, software and tasks explicitly; `medium` lists services but moves required software into the story; `hard` has no lists at all (requirements and tasks are only in the prose). Individual checks add their own sentences (`prose` on the keep checks).
+- **Why:** one predictable knob instead of per-item flags; teams learn to read.
+
+## D20. What the planted "malware" really is
+- Listeners: `nc -lk <bind_addr> <port>` (no `-e`, never outbound). SUID "shell": a copy of `/bin/true`. PAM hook: `pam_exec.so` running a script that is only `exit 0`, on an `optional` line. LD_PRELOAD: a shared object with no code (`internal/checks/assets/noop.c`). SSH key: 32 random bytes with no private key. Rogue APT source: a `.invalid` URL. Windows Run key / task / WMI consumer / startup file: `exit /b 0` scripts or `cmd /c exit 0`.
+- **Considered:** real reverse shells bound to loopback (rejected: a practice image gets copied around; nothing on it should be dangerous if it escapes the lab).
+- **`suid.unauthorized` is different:** it sets the SUID bit on a real program (for example `find`). That is a genuine local privilege escalation on the practice VM, as in real rounds; it is a permission misconfiguration, not a payload, and Revert clears it.
+
+## D21. The engine's state file is encrypted, not just authenticated
+- **Why:** found in testing: check ids and evidence in a readable state file gave answers away.
+
+## D22. Coverage mode needs the debug passphrase
+- **Why:** its report lists every check and how to fix it. Without a passphrase set at build time (`--debug-pass`) neither the debug view nor coverage is available on the image.
+
+## D23. **DEVIATION** — "IIS FTP anonymous write" is scored on anonymous authentication being enabled
+- **Why:** write permission in IIS FTP is an authorization rule per site and path; a reliable generic check would need the site layout. Disabling anonymous authentication is the fix teams actually apply. `win.registry` and `config.setting` cover site-specific cases.
+
+## D24. Firewalls other than UFW are detected, not scored
+- **Choice:** naming `nftables`, `firewalld` or `iptables` makes every UFW check a validation error and prints a warning that no firewall checks are available; the README states the named firewall.
+- **Why:** the spec asks to detect and report; scoring three more firewall back ends was out of proportion.
+
+## D25. `package.outdated` needs the old version to be installable
+- **Why:** offline there is no archive of old versions; the author provides it through the deb cache. Inject fails with a clear message otherwise.
+
+## D26. `browser.not_snap` plants nothing
+- **Why:** a snap cannot be installed offline in a reproducible way. The check requires a base image that ships the snap (stock Ubuntu desktop) and refuses to build otherwise.
+
+## D27. A (you) account that the build has to create gets a password
+- **Choice:** `you.password` if given, else one generated from the seed and printed in the build log. An existing (you) account is never touched.
+- **Why:** found in testing: a freshly created account is locked, which the (you) penalty check correctly reported.
+
+## D28. Build cleanup truncates logs
+- **Choice:** auth, apt, dpkg, syslog and the journal are emptied at the end of a build; shell histories are deleted.
+- **Considered:** leaving logs for realism.
+- **Why:** they list every planted package and account. Forensics evidence should be planted deliberately, not leaked by the build.
+
+## D29. Config writes follow symlinks
+- **Why:** found in testing: replacing `conf-enabled/security.conf` (a symlink) with a regular file broke a later Apache reinstall.
+
+## D30. Scoring "on demand" goes through the running engine
+- **Choice:** `bluefire-engine once` asks the service to score over loopback and only scores in-process if no service is running.
+- **Why:** one writer for the state file.
+
+## D31. Windows passwords and Revert
+- **Choice:** on Windows an existing password cannot be read back, so reverting a weak-password check restores only accounts the check created.
+- **Why:** there is no supported way to save and restore an NT hash.
+
+## D32. Engine-stopped is engine-level, not a check module
+- **Choice:** `engine.stop_penalty` fines each detected stop; the flag is always raised.
+- **Why:** a stopped engine cannot run a check about itself; detection has to happen when it comes back.
+
+## D33. Outcome of the independent review
+An outside review of the finished code (28 findings) led to these changes:
+- **One action, one payment:** a check can now carry several identities (`Desc.Also`). A service check also claims its package; `admin.unauthorized` also claims the account; every config-file check uses one canonical key (`conf:<file>:<section>:<key>`), so a dedicated check and a generic `config.setting` on the same line collide in validation. Penalties are deduplicated the same way.
+- **`${var}` typing:** a variable becomes an integer only if it is a canonical integer; `0777` and `0123` stay text.
+- **Deleted state file:** a small sealed anchor next to the engine records that the image has scored before and which instance it is; a missing or unreadable state file then raises `state-tamper`. Deleting both files is not detectable locally (the scoreboard still sees the pass counter go backwards).
+- **Engine starts at the next boot, not during the build** (`--start` for testing), so a template left running does not consume round time or give every clone the same identity.
+- **Debug passphrase off the command line** (`--debug-pass-file`, `$BLUEFIRE_DEBUG_PASS`), a lock-out on the debug page, and same-origin checks on the engine's local POST endpoints.
+- **Suspend is not an engine stop:** running time excludes suspend (CLOCK_MONOTONIC / unbiased interrupt time).
+- **Forensics:** only the last `ANSWER:` line counts.
+- **Host read errors give Unknown**, not Pass or Fail, for account checks and Windows program checks.
+- **Windows:** lock-out no longer reads as "password matches"; program, feature, Defender and WMI queries are generic and filtered in-process so the PowerShell log does not name what is being looked for; IIS values are read with `appcmd /text:`; engine directories get an Administrators/SYSTEM-only ACL; files for an account without a profile go to the Public desktop; the default WMI filter name no longer collides with a built-in one.
+- **Harness:** every fixture now also runs Inject → Revert with nothing in between and compares the machine, which caught one more revert bug (MySQL account).
+- **Not changed, recorded as known limits** (see docs/TESTING.md): Windows boot identity under Fast Startup and after a clock step; `Set-MpPreference` behaviour with tamper protection; quoting of non-MSI uninstall strings; `apt purge` on revert leaves automatically installed dependencies; several checks accept only the most common form of a fix (for example `a2dismod autoindex` or a Group Policy setting is not recognised).

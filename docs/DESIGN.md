@@ -8,7 +8,7 @@ no network access.
 
 | Component | Binary | Runs where | Job |
 |---|---|---|---|
-| CLI | `bluefire` | author's machine and inside the guest | `validate`, `plan`, `build`, `revert`, `readme`, `key`, `schema`, `ui`, `scoreboard`, `coverage`, `selftest` |
+| CLI | `bluefire` | author's machine and inside the guest | `validate`, `plan`, `build`, `revert`, `readme`, `key`, `schema`, `types`, `examples`, `ui`, `scoreboard`, `coverage`, `selftest` |
 | Scoring engine | `bluefire-engine` | inside the guest, as a systemd unit / Windows service | scores on an interval and on demand, writes the report, notifies, posts to the scoreboard |
 | Web builder | served by `bluefire ui` on 127.0.0.1 | author's machine | visual scenario editor, live validation, README preview, YAML import/export, autosaved drafts |
 | Scoreboard | `bluefire scoreboard` | one lab machine | receives signed score updates, shows teams, timeline, round timer |
@@ -169,8 +169,8 @@ Per check, the engine keeps `last` (Pass/Fail/Unknown) and `ever_passed`.
   `after` has never passed, a one-time ordering penalty is recorded (it models
   "you deleted the evidence before answering the forensics question").
 * Every transition is an **event** `{time, check, kind, delta, evidence}`
-  appended to the HMAC-chained state log. Events feed the report, the answer-key
-  debug view (`bluefire-engine debug`, needs the build passphrase), and the scoreboard.
+  appended to the HMAC-chained event log inside the sealed state file. Events feed
+  the report and the coach's debug view (`bluefire-engine debug <passphrase>`).
 
 Totals shown to the competitor: points, penalties, vulnerabilities found
 (x of y; y counts scored checks only), image running time.
@@ -189,7 +189,7 @@ what it checks, because the engine must be able to check it.
 | Reading the answer key off disk | Check definitions live only in `bundle.bfs`: gzip → AES-256-GCM. The key is HKDF(image secret); the secret is split between a trailer patched into the engine binary at build time and a root-only file. No plaintext scenario, README source or journal is left on the image. |
 | Reading forensics answers out of memory/bundle | Answers are stored only as salted PBKDF2-SHA256 hashes of the normalized answer; the engine never holds the plaintext. |
 | Editing the bundle or the engine | GCM authenticates the bundle. The bundle holds the SHA-256 of the engine binary; the engine verifies itself at start and every tick. Mismatch ⇒ `integrity` flag in the report and on the scoreboard. |
-| Editing the score state | State log is an HMAC chain keyed from the image secret; a broken chain ⇒ `state-tamper` flag and the score is recomputed from live checks. |
+| Editing or reading the score state | The state file is sealed (AES-256-GCM) with a key derived from the image secret, so it neither leaks check ids nor accepts edits; events inside it are HMAC-chained. A file that does not authenticate ⇒ `state-tamper` flag and the score is recomputed from live checks. |
 | Stopping the engine | Heartbeat every tick with the kernel boot id. A gap longer than 3 intervals inside one boot ⇒ `engine-stopped` flag (and an optional penalty check, `engine.running`). |
 | Clock rollback | Each tick stores wall time and boot-relative monotonic time. Wall time going backwards, or diverging from monotonic time by more than a tolerance ⇒ `clock-rollback` / `time-jump` flag. Image elapsed time is accumulated from monotonic deltas, never from the wall clock. |
 | Snapshot revert | A revert makes state go "back in time": the heartbeat sequence number the scoreboard has seen is higher than the one the image sends ⇒ `snapshot-revert` flag server-side. Without a scoreboard, a live revert shows up as a time jump (wall time advances, monotonic does not). A revert of a powered-off VM with no scoreboard cannot be detected locally; this is documented, not hidden. |
@@ -200,7 +200,7 @@ coach decides.
 
 ## 6. Reproducibility
 
-All randomness comes from `rng.New(seed, scenarioDigest)`; each consumer takes a
+All randomness comes from `rng.New(seed)`; each consumer takes a
 named sub-stream (`vars/intruder`, `pool/backdoors`, `check/<id>`), so adding a
 check does not reshuffle the others. Password hashes are computed in-process
 (sha512-crypt with seeded salts) and written with `usermod -p`, so `/etc/shadow`
@@ -214,18 +214,17 @@ planted state is.
 * Build tooling: vendored Go modules; `make` builds with `-mod=vendor`.
 * Guest: packages install through the host's package manager. With
   `packages.deb_cache` / `msi_cache` set, Bluefire installs only from that
-  directory (`dpkg -i` with dependency ordering by apt against a temporary
-  `file:` repository; `msiexec /i` on Windows) and never opens a socket.
-  `bluefire fetch-cache` (run once on a networked machine) fills the cache.
+  directory (apt against a temporary `file:` repository whose index Bluefire
+  writes itself; `msiexec /i` on Windows) and never opens a socket. Fill the
+  cache once on a networked machine with `apt-get install --download-only`.
 * Engine, report and scoreboard use only loopback or the lab LAN.
 
 ## 8. Planted "malware"
 
 Every backdoor module plants an inert stand-in: listeners bind to 127.0.0.1 (or
-`lab_subnet` when the scenario sets one) and do nothing but hold a socket; SUID
-"shells" are copies of `/bin/true`-like no-op binaries or a shell only when the
-scenario asks for realism; PAM/LD_PRELOAD entries reference a marker file, not
-code. Each is labelled `INERT TRAINING ARTIFACT` in the answer key and is
+`lab_subnet` when the scenario sets one) and do nothing but hold a socket; the SUID
+"shell" is a copy of `/bin/true`; the PAM hook runs a script that is only
+`exit 0`; the preloaded library contains no code (see DECISIONS D20). Each is labelled `INERT TRAINING ARTIFACT` in the answer key and is
 removed by `Revert`.
 
 ## 9. Safety interlock

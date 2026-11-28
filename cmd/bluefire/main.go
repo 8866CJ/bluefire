@@ -6,20 +6,26 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"bluefire/internal/build"
 	"bluefire/internal/check"
 	_ "bluefire/internal/checks"
+	"bluefire/internal/coverage"
 	"bluefire/internal/docs"
 	"bluefire/internal/engine"
 	"bluefire/internal/host"
 	"bluefire/internal/scenario"
+	"bluefire/internal/scoreboard"
 	"bluefire/internal/seal"
+	"bluefire/internal/ui"
+	"bluefire/scenarios"
 )
 
 var version = "0.1.0"
@@ -35,13 +41,17 @@ func init() {
 	commands = append(commands,
 		command{"validate", "<scenario.yaml> [--seed N] [--json]", "check a scenario file and report every problem with file:line:col", cmdValidate},
 		command{"plan", "<scenario.yaml> [--seed N]", "dry run: list every change a build would make", cmdPlan},
-		command{"build", "<scenario.yaml> [--seed N] [--apply] [--engine PATH] [--out DIR] [--debug-pass P] [--keep-tools]", "apply a scenario to this practice VM (dry run unless --apply)", cmdBuild},
+		command{"build", "<scenario.yaml> [--seed N] [--apply] [--engine PATH] [--out DIR] [--debug-pass-file F] [--start] [--keep-tools]", "apply a scenario to this practice VM (dry run unless --apply)", cmdBuild},
 		command{"revert", "", "undo a build on this machine", cmdRevert},
 		command{"readme", "<scenario.yaml> [--seed N] [--format html|md]", "print the README competitors will see", cmdReadme},
 		command{"key", "<scenario.yaml> [--seed N] [--format html|md]", "print the answer key", cmdKey},
 		command{"schema", "", "print the JSON Schema for scenario files", func([]string) int { os.Stdout.Write(scenario.SchemaJSON()); return 0 }},
 		command{"types", "[--markdown]", "list check types and their parameters", cmdTypes},
-		command{"selftest", "[--only PREFIX]", "run every check module's lifecycle on this (disposable) machine", cmdSelftest},
+		command{"scoreboard", "--key ROUNDKEY [--port N] [--listen ADDR] [--minutes M] [--data FILE]", "run the LAN scoreboard for an air-gapped lab", cmdScoreboard},
+		command{"coverage", "--script FILE --debug-pass P [--html OUT] [--json]", "on a built image: run a hardening script and report what it fixed, missed and broke", cmdCoverage},
+		command{"ui", "[--port N]", "open the scenario builder (local web page, works offline)", cmdUI},
+		command{"examples", "[--out DIR]", "list the ready-made scenarios, or copy them to DIR", cmdExamples},
+		command{"selftest", "[--only PREFIX[,PREFIX…]] [--no-accounts]", "run every check module's lifecycle on this (disposable) machine", cmdSelftest},
 		command{"version", "", "print the version", func([]string) int { fmt.Println("bluefire", version); return 0 }},
 	)
 }
@@ -246,7 +256,9 @@ func cmdBuild(args []string) int {
 	apply := fs.Bool("apply", false, "actually change this machine (default: dry run)")
 	enginePath := fs.String("engine", "", "path to the bluefire-engine binary (default: next to bluefire)")
 	out := fs.String("out", "", "directory OUTSIDE the image (shared folder, USB) for README and answer key")
-	debugPass := fs.String("debug-pass", "", "passphrase that unlocks the engine's debug view (off when empty)")
+	debugPass := fs.String("debug-pass", "", "passphrase for the coach's debug view and coverage mode; prefer --debug-pass-file or $BLUEFIRE_DEBUG_PASS, which stay out of shell history")
+	debugFile := fs.String("debug-pass-file", "", "file whose first line is the debug passphrase (keep it off the image)")
+	start := fs.Bool("start", false, "start the scoring engine right away instead of at the next boot (for testing)")
 	keep := fs.Bool("keep-tools", false, "do not delete the scenario file, this binary, histories or logs")
 	pos := parse(fs, args)
 	if !need(pos, "scenario file") {
@@ -266,6 +278,18 @@ func cmdBuild(args []string) int {
 	if family := scenario.OSFamily(res.Scenario.Target.OS); family != runtime.GOOS {
 		fmt.Fprintf(os.Stderr, "bluefire: scenario targets %s but this machine runs %s\n", res.Scenario.Target.OS, runtime.GOOS)
 		return 1
+	}
+	if *debugFile != "" {
+		b, err := os.ReadFile(*debugFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "bluefire:", err)
+			return 1
+		}
+		*debugPass = strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+	} else if *debugPass == "" {
+		*debugPass = os.Getenv("BLUEFIRE_DEBUG_PASS")
+	} else {
+		fmt.Fprintln(os.Stderr, "warning: --debug-pass on the command line is saved in your shell history when the shell exits. Use --debug-pass-file, or run `unset HISTFILE` in this shell before you log out.")
 	}
 	self, _ := os.Executable()
 	if *enginePath == "" {
@@ -295,10 +319,16 @@ func cmdBuild(args []string) int {
 		}
 		fmt.Println("Packages will be installed only from", cache)
 	}
-	o := build.Options{EngineBin: seal.StripTrailer(bin), Paths: engine.DefaultPaths(runtime.GOOS), DebugPass: *debugPass, KeepTools: *keep, Log: os.Stdout}
+	o := build.Options{EngineBin: seal.StripTrailer(bin), Paths: engine.DefaultPaths(runtime.GOOS), DebugPass: *debugPass, KeepTools: *keep, Start: *start, Log: os.Stdout}
 	if !*keep {
 		abs, _ := filepath.Abs(pos[0])
 		o.Cleanup = []string{abs, self, *enginePath}
+		if *debugFile != "" {
+			o.Cleanup = append(o.Cleanup, *debugFile)
+		}
+		if cache != "" {
+			o.Cleanup = append(o.Cleanup, filepath.Join(cache, "Packages"), filepath.Join(cache, "bluefire-offline.list"))
+		}
 	}
 	if *out != "" {
 		if err := writeDocs(*out, res); err != nil {
@@ -311,6 +341,14 @@ func cmdBuild(args []string) int {
 		return 1
 	}
 	fmt.Printf("\nBuilt %q with seed %d: %d checks, maximum score %d.\n", res.Scenario.Name, res.Seed, len(res.Checks), res.MaxPoints())
+	fmt.Println("The scoring engine is installed and will start at the next boot. Shut this machine down now and snapshot or export it.")
+	if cache != "" {
+		fmt.Println("NOTE: the package cache", cache, "names every planted package. Remove it (or detach that disk) before competitors get the image.")
+	}
+	fmt.Println("NOTE: this shell's history is rewritten when you log out. Run `unset HISTFILE` (bash) before leaving, or the build command will be readable on the image.")
+	if runtime.GOOS == "windows" {
+		fmt.Println("NOTE: Windows cannot delete a running program: delete", self, "yourself before shutting down.")
+	}
 	if *out != "" {
 		fmt.Println("README and answer key written to", *out)
 	} else {
@@ -344,6 +382,125 @@ func cmdRevert(args []string) int {
 		return 1
 	}
 	fmt.Println("Reverted.")
+	return 0
+}
+
+func cmdScoreboard(args []string) int {
+	fs := flag.NewFlagSet("scoreboard", flag.ExitOnError)
+	key := fs.String("key", "", "round key (the same value as engine.scoreboard.round_key in the scenarios)")
+	port := fs.Int("port", 8650, "port")
+	listen := fs.String("listen", "0.0.0.0", "address to listen on (use the lab-facing address)")
+	minutes := fs.Int("minutes", 0, "round length in minutes; scores freeze afterwards (0 = open-ended)")
+	data := fs.String("data", "bluefire-round.json", "file that keeps the round across restarts (\"\" = memory only)")
+	fs.Parse(args)
+	if len(*key) < 8 {
+		fmt.Fprintln(os.Stderr, "bluefire: --key is required and must be at least 8 characters")
+		return 2
+	}
+	s := scoreboard.New(*key, *minutes, *data)
+	addr := fmt.Sprintf("%s:%d", *listen, *port)
+	fmt.Printf("Bluefire scoreboard on http://%s/  (round started %s)\n", addr, s.Started.Format("15:04:05"))
+	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	if err := srv.ListenAndServe(); err != nil {
+		fmt.Fprintln(os.Stderr, "bluefire:", err)
+		return 1
+	}
+	return 0
+}
+
+func cmdCoverage(args []string) int {
+	fs := flag.NewFlagSet("coverage", flag.ExitOnError)
+	script := fs.String("script", "", "hardening script to run (.sh, .ps1, or any executable)")
+	pass := fs.String("debug-pass", "", "the debug passphrase chosen at build time (coverage reveals the answer key)")
+	htmlOut := fs.String("html", "", "also write an HTML report to this file")
+	asJSON := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+	if *script == "" {
+		fmt.Fprintln(os.Stderr, "bluefire: --script is required")
+		return 2
+	}
+	p := engine.DefaultPaths(runtime.GOOS)
+	secret, err := seal.LoadSecret(p.Engine, p.ID)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bluefire: no built Bluefire image found on this machine:", err)
+		return 1
+	}
+	blob, _ := os.ReadFile(p.Bundle)
+	b, err := seal.OpenBundle(secret, blob)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bluefire:", err)
+		return 1
+	}
+	if b.DebugHash == "" || !seal.AnswerMatches(b.DebugHash, *pass) {
+		fmt.Fprintln(os.Stderr, "bluefire: coverage shows which checks exist, so it needs the debug passphrase the image was built with (build with --debug-pass)")
+		return 1
+	}
+	h := host.Local()
+	abs, _ := filepath.Abs(*script)
+	run := func() (int, error) {
+		name, a := abs, []string{}
+		switch strings.ToLower(filepath.Ext(abs)) {
+		case ".sh":
+			name, a = "sh", []string{abs}
+		case ".ps1":
+			name, a = "powershell.exe", []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", abs}
+		}
+		out, code, err := h.Run(name, a...)
+		os.WriteFile(abs+".coverage.log", []byte(out), 0o600)
+		return code, err
+	}
+	r, err := coverage.Run(b, h, filepath.Base(abs), run)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bluefire:", err)
+		return 1
+	}
+	if *asJSON {
+		json.NewEncoder(os.Stdout).Encode(r)
+	} else {
+		fmt.Print(r.Text())
+		fmt.Println("\nScript output saved to", abs+".coverage.log")
+	}
+	if *htmlOut != "" {
+		if err := os.WriteFile(*htmlOut, []byte(r.HTML()), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, "bluefire:", err)
+			return 1
+		}
+	}
+	return 0
+}
+
+func cmdUI(args []string) int {
+	fs := flag.NewFlagSet("ui", flag.ExitOnError)
+	port := fs.Int("port", 8642, "port on 127.0.0.1")
+	fs.Parse(args)
+	if err := ui.Serve(*port); err != nil {
+		fmt.Fprintln(os.Stderr, "bluefire:", err)
+		return 1
+	}
+	return 0
+}
+
+func cmdExamples(args []string) int {
+	fs := flag.NewFlagSet("examples", flag.ExitOnError)
+	out := fs.String("out", "", "copy the scenario files into this directory")
+	fs.Parse(args)
+	es, _ := scenarios.FS.ReadDir(".")
+	for _, e := range es {
+		if !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		b, _ := scenarios.FS.ReadFile(e.Name())
+		if *out != "" {
+			os.MkdirAll(*out, 0o755)
+			if err := os.WriteFile(filepath.Join(*out, e.Name()), b, 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, "bluefire:", err)
+				return 1
+			}
+		}
+		if res, _ := scenario.Load(e.Name(), b, nil); res != nil {
+			fmt.Printf("%-28s %-15s %-7s %3d checks, max %3d  %s\n", e.Name(), res.Scenario.Target.OS, res.Scenario.Difficulty, len(res.Checks), res.MaxPoints(), res.Scenario.Name)
+		}
+	}
 	return 0
 }
 
@@ -393,7 +550,8 @@ func cmdTypes(args []string) int {
 
 func cmdSelftest(args []string) int {
 	fs := flag.NewFlagSet("selftest", flag.ExitOnError)
-	only := fs.String("only", "", "only run types whose name starts with this")
+	only := fs.String("only", "", "only run types whose name starts with one of these comma-separated prefixes")
+	noAccounts := fs.Bool("no-accounts", false, "do not create the fixture accounts (for hosts where only some checks can run)")
 	cache := fs.String("deb-cache", "", "install packages only from this directory")
 	fs.Parse(args)
 	h := host.Local()
@@ -407,6 +565,9 @@ func cmdSelftest(args []string) int {
 	// The fixtures assume the default facts' accounts exist.
 	f := check.DefaultFacts(runtime.GOOS)
 	for _, u := range append([]string{f.You, f.Admins[0].Name}, f.Users...) {
+		if *noAccounts {
+			break
+		}
 		if _, ok := host.FindUser(h, u); !ok {
 			if err := h.UserAdd(host.UserSpec{Name: u, UID: -1}); err != nil {
 				fmt.Fprintln(os.Stderr, "bluefire: preparing accounts:", err)
@@ -416,13 +577,17 @@ func cmdSelftest(args []string) int {
 		}
 	}
 	for _, u := range []string{f.You, f.Admins[0].Name} {
-		if !host.IsAdmin(h, u) {
+		if !*noAccounts && !host.IsAdmin(h, u) {
 			h.GroupAddMember(host.AdminGroup(h), u)
 		}
 	}
 	pass, fail, skip := 0, 0, 0
 	for _, t := range check.Types() {
-		if !t.Supports(runtime.GOOS) || !strings.HasPrefix(t.Name, *only) {
+		match := false
+		for _, pre := range strings.Split(*only, ",") {
+			match = match || strings.HasPrefix(t.Name, pre)
+		}
+		if !t.Supports(runtime.GOOS) || !match {
 			continue
 		}
 		for _, fx := range t.Fixtures {

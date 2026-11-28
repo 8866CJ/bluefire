@@ -215,6 +215,18 @@ func HomeOf(h Host, user string) string {
 	return "/home/" + user
 }
 
+// DesktopOf returns where files for a user's desktop go. On Windows an
+// account that has never logged on has no profile yet, and creating
+// C:\Users\<name> by hand would make Windows build the real profile somewhere
+// else; such accounts get the shared Public desktop instead.
+func DesktopOf(h Host, user string) string {
+	home := HomeOf(h, user)
+	if h.OS() == "windows" && !Exists(h, home) {
+		return `C:\Users\Public\Desktop`
+	}
+	return Join(h, home, "Desktop")
+}
+
 // Join joins path elements with the host's separator.
 func Join(h Host, elem ...string) string {
 	sep := "/"

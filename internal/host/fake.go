@@ -17,19 +17,21 @@ type fnode struct {
 // Fake is an in-memory Host. It models just enough of a machine for the
 // lifecycle harness, golden tests and the UI preview.
 type Fake struct {
-	os      string
-	distro  Distro
-	files   map[string]*fnode
-	users   []User
-	groups  []Group
-	svcs    map[string]*Service
-	pkgs    map[string]string
-	policy  map[string]string
-	reg     map[string]string
-	pass    map[string]string // windows plaintext passwords
-	Catalog map[string]FakePkg
-	Cmds    map[string]func(f *Fake, args []string) (string, int)
-	Log     []string // mutating operations, for plan/debug
+	os       string
+	distro   Distro
+	files    map[string]*fnode
+	users    []User
+	groups   []Group
+	svcs     map[string]*Service
+	pkgs     map[string]string
+	policy   map[string]string
+	reg      map[string]string
+	pass     map[string]string // windows plaintext passwords
+	Catalog  map[string]FakePkg
+	pkgDirs  map[string][]string
+	unitMade map[string]bool
+	Cmds     map[string]func(f *Fake, args []string) (string, int)
+	Log      []string // mutating operations, for plan/debug
 }
 
 // FakePkg says what installing a package brings with it.
@@ -376,7 +378,26 @@ func (f *Fake) skey(n string) string {
 	return n
 }
 
+// unitSync makes unit files written under /etc/systemd/system behave like
+// services, the way systemd picks them up after daemon-reload.
+func (f *Fake) unitSync(name string) {
+	if f.os != "linux" || !strings.Contains(name, ".") {
+		return
+	}
+	_, known := f.svcs[name]
+	has := Exists(f, "/etc/systemd/system/"+name)
+	switch {
+	case has && !known:
+		f.svcs[name] = &Service{Exists: true, Startup: Disabled}
+		f.unitMade[name] = true
+	case !has && known && f.unitMade[name]:
+		delete(f.svcs, name)
+		delete(f.unitMade, name)
+	}
+}
+
 func (f *Fake) Service(name string) (Service, error) {
+	f.unitSync(name)
 	if s, ok := f.svcs[f.skey(name)]; ok {
 		return *s, nil
 	}
@@ -384,6 +405,7 @@ func (f *Fake) Service(name string) (Service, error) {
 }
 
 func (f *Fake) ServiceSet(name, startup string, active *bool) error {
+	f.unitSync(name)
 	s, ok := f.svcs[f.skey(name)]
 	if !ok {
 		return fmt.Errorf("service %s: %w", name, ErrNotExist)
@@ -421,6 +443,10 @@ func (f *Fake) PkgInstall(names ...string) error {
 		}
 		for p, d := range c.Files {
 			if !Exists(f, p) {
+				// remember directories the package brings, so removal is clean
+				for dir := parent(f.key(p)); dir != "" && dir != "/" && !Exists(f, dir); dir = parent(dir) {
+					f.pkgDirs[n] = append(f.pkgDirs[n], dir)
+				}
 				f.WriteFile(p, []byte(d), 0o644)
 			}
 		}
@@ -437,6 +463,13 @@ func (f *Fake) PkgRemove(names ...string) error {
 		for p := range f.Catalog[n].Files {
 			f.Remove(p)
 		}
+		sort.Slice(f.pkgDirs[n], func(i, j int) bool { return len(f.pkgDirs[n][i]) > len(f.pkgDirs[n][j]) })
+		for _, d := range f.pkgDirs[n] {
+			if names, err := f.List(d); err == nil && len(names) == 0 {
+				delete(f.files, d)
+			}
+		}
+		delete(f.pkgDirs, n)
 	}
 	return nil
 }
@@ -450,6 +483,10 @@ func (f *Fake) PolicyGet(domain, key string) (string, error) {
 }
 
 func (f *Fake) PolicySet(domain, key, value string) error {
+	if value == "" && (strings.HasPrefix(domain, "dconf:") || domain == "wmi" || domain == "share" || domain == "acl" || domain == "task") {
+		delete(f.policy, domain+"\x00"+strings.ToLower(key))
+		return nil
+	}
 	f.policy[domain+"\x00"+strings.ToLower(key)] = value
 	return nil
 }
@@ -525,6 +562,9 @@ func (f *Fake) Snapshot() string {
 			fmt.Fprintf(&b, "%s %q=%q\n", tag, k, m[k])
 		}
 	}
+	for k := range f.unitMade {
+		f.unitSync(k)
+	}
 	var ss []string
 	for k, s := range f.svcs {
 		ss = append(ss, fmt.Sprintf("S %s %+v", k, *s))
@@ -540,5 +580,13 @@ func (f *Fake) Snapshot() string {
 func newFake(os string, d Distro) *Fake {
 	return &Fake{os: os, distro: d, files: map[string]*fnode{}, svcs: map[string]*Service{},
 		pkgs: map[string]string{}, policy: map[string]string{}, reg: map[string]string{},
-		pass: map[string]string{}, Catalog: map[string]FakePkg{}, Cmds: map[string]func(*Fake, []string) (string, int){}}
+		pass: map[string]string{}, pkgDirs: map[string][]string{}, unitMade: map[string]bool{}, Catalog: map[string]FakePkg{}, Cmds: map[string]func(*Fake, []string) (string, int){}}
+}
+
+// SetHash writes a raw shadow hash (used to restore a password on revert).
+func (f *Fake) SetHash(user, hash string) error {
+	if i := f.uidx(user); i >= 0 {
+		f.users[i].Hash = hash
+	}
+	return nil
 }

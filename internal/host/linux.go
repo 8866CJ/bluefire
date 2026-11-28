@@ -59,6 +59,13 @@ func (l *Linux) ReadFile(p string) ([]byte, error) {
 }
 
 func (l *Linux) WriteFile(p string, data []byte, mode uint32) error {
+	// Write through symlinks (conf-enabled/x → conf-available/x) instead of
+	// replacing the link with a regular file.
+	if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if target, err := filepath.EvalSymlinks(p); err == nil {
+			p = target
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
@@ -490,6 +497,10 @@ func (l *Linux) ServiceSet(name, startup string, active *bool) error {
 				targets = []string{name}
 			}
 			for _, u := range targets {
+				if *active {
+					// several config changes in a row must not trip systemd's start-rate limit
+					l.Run("systemctl", "reset-failed", u)
+				}
 				if err := l.must("systemctl", verb, u); err != nil {
 					return err
 				}
@@ -524,7 +535,7 @@ func (l *Linux) Package(name string) (bool, string, error) {
 }
 
 func (l *Linux) apt(args ...string) error {
-	base := []string{"-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+	base := []string{"-y", "-q", "-o", "Acquire::Retries=4", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
 	if l.DebCache != "" {
 		list, err := l.cacheRepo()
 		if err != nil {
@@ -587,7 +598,50 @@ func (l *Linux) PkgRemove(names ...string) error {
 
 func sysctlPath(key string) string { return "/proc/sys/" + strings.ReplaceAll(key, ".", "/") }
 
+// dconf runs the dconf tool as a desktop user. Reading works straight from the
+// user's database; writing needs a (temporary) session bus.
+func (l *Linux) dconf(user string, args ...string) (string, error) {
+	u, ok := FindUser(l, user)
+	if !ok {
+		return "", fmt.Errorf("user %s: %w", user, ErrNotExist)
+	}
+	// Never let the caller's own session leak in (root's XDG_RUNTIME_DIR over SSH).
+	pre := []string{"-u", user, "--", "env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS", "HOME=" + u.Home}
+	if fileExists("/run/user/" + strconv.Itoa(u.UID)) {
+		pre = append(pre, "XDG_RUNTIME_DIR=/run/user/"+strconv.Itoa(u.UID))
+	}
+	if args[0] != "read" {
+		if fileExists("/run/user/" + strconv.Itoa(u.UID) + "/bus") {
+			pre = append(pre, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"+strconv.Itoa(u.UID)+"/bus")
+		} else {
+			pre = append(pre, "dbus-run-session", "--")
+		}
+	}
+	out, code, err := l.Run("runuser", append(append(pre, "dconf"), args...)...)
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", fmt.Errorf("dconf %s: %s", strings.Join(args, " "), strings.TrimSpace(out))
+	}
+	// keep only the value: GLib warnings share the output stream
+	val := ""
+	for _, line := range strings.Split(out, "\n") {
+		if t := strings.TrimSpace(line); t != "" && !strings.Contains(t, "dconf-") && !strings.HasPrefix(t, "(") && !strings.Contains(t, "will not work properly") {
+			val = t
+		}
+	}
+	return val, nil
+}
+
 func (l *Linux) PolicyGet(domain, key string) (string, error) {
+	if user, ok := strings.CutPrefix(domain, "dconf:"); ok {
+		v, err := l.dconf(user, "read", key)
+		if err == nil && v == "" {
+			return "", fmt.Errorf("%s: %w", key, ErrNotExist)
+		}
+		return v, err
+	}
 	if domain != "sysctl" {
 		return "", ErrUnsupported
 	}
@@ -599,6 +653,14 @@ func (l *Linux) PolicyGet(domain, key string) (string, error) {
 }
 
 func (l *Linux) PolicySet(domain, key, value string) error {
+	if user, ok := strings.CutPrefix(domain, "dconf:"); ok {
+		if value == "" {
+			_, err := l.dconf(user, "reset", key)
+			return err
+		}
+		_, err := l.dconf(user, "write", key, value)
+		return err
+	}
 	if domain != "sysctl" {
 		return ErrUnsupported
 	}
@@ -628,3 +690,6 @@ func (l *Linux) Run(name string, args ...string) (string, int, error) {
 
 // SetPkgCache makes package installs use only the given directory of .deb files.
 func (l *Linux) SetPkgCache(dir string) { l.DebCache = dir }
+
+// SetHash writes a raw shadow hash (used to restore a password on revert).
+func (l *Linux) SetHash(user, hash string) error { return l.must("usermod", "-p", hash, user) }

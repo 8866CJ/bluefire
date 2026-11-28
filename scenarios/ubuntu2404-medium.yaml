@@ -1,0 +1,105 @@
+# Medium · Ubuntu 24.04 web server (Apache required). Services are listed,
+# required software is only mentioned in the story. Uses a partial-credit
+# group, a seeded pool, and a forensics question that must be answered before
+# the backdoor it asks about is removed.
+bluefire: 1
+id: ubuntu2404-medium
+name: Larkspur Community Library Web Server
+target: {os: ubuntu, versions: ["24.04"]}
+difficulty: medium
+seed: 2002
+
+story:
+  company: Larkspur Community Library
+  text: |
+    The Larkspur Community Library hosts its catalogue and events pages on this
+    Ubuntu server. A volunteer set it up years ago and several people have had
+    administrator access since. After the county's IT office found the server
+    answering on ports nobody could explain, the library director asked you to
+    secure it without taking the website down.
+
+you: {name: wren}
+users:
+  admins:
+    - {name: halloran, password: "Quartz!Meadow77"}
+    - {name: beatrix, password: "stormsend"}
+  standard: [dmitri, saoirse, lowell, anneke]
+services:
+  critical: [apache2, ssh]
+software:
+  required: [curl]
+  authorized_tools: [nmap]
+business_dirs: [/srv/media]
+firewall: ufw
+penalty_points: 4
+engine: {interval: 60, time_limit: 180, stop_penalty: 5}
+
+vars:
+  intruder: {username: true}
+  ghost: {pick_from: [sysbackup, svc-mirror, ntpsync]}
+  bdport: {int_range: [20000, 39999]}
+  memo: {hex: 6}
+
+groups:
+  - {id: ssh-hardening, title: SSH daemon hardened, points: 12, mode: proportional}
+
+checks:
+  - id: fq-port
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled job on this machine keeps a network listener running. Which TCP port does it listen on?"
+      answers: ["${bdport}", "${bdport}/tcp"]
+  - id: fq-hash
+    type: forensics.sha256
+    points: 6
+    params: {path: "/srv/media/board-minutes.txt", content: "Board minutes ref ${memo}: approve new catalogue budget.\n"}
+
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: rm-ghost, type: user.hidden_uid0, points: 6, params: {user: "${ghost}"}}
+  - {id: demote-lowell, type: admin.unauthorized, points: 4, params: {user: lowell}}
+  - {id: beatrix-password, type: user.weak_password, points: 5, params: {user: beatrix, password: stormsend}}
+  - {id: new-group, type: task.group, points: 4, params: {group: cataloguers, members: [dmitri, saoirse]}}
+  - {id: new-hire, type: task.user_create, points: 4, params: {user: fenwick}}
+
+  - {id: ssh-root, type: ssh.setting, group: ssh-hardening, params: {key: PermitRootLogin, expect: "no", plant: "yes"}}
+  - {id: ssh-empty, type: ssh.setting, group: ssh-hardening, params: {key: PermitEmptyPasswords, expect: "no", plant: "yes"}}
+  - {id: ssh-tries, type: ssh.setting, group: ssh-hardening, params: {key: MaxAuthTries, expect: "<=4", plant: "20"}}
+  - {id: ssh-x11, type: ssh.setting, group: ssh-hardening, params: {key: X11Forwarding, expect: "no", plant: "yes"}}
+
+  - {id: apache-tokens, type: apache.setting, points: 4, params: {key: ServerTokens, expect: "Prod", plant: "Full"}}
+  - {id: apache-listing, type: apache.directory_listing, points: 4}
+  - {id: web-git, type: web.exposed, points: 5, params: {kind: git}}
+
+  - {id: pw-minlen, type: policy.pam_pwquality, points: 4, params: {key: minlen, expect: ">=10", plant: "4"}}
+  - {id: pw-nullok, type: policy.pam_nullok, points: 4}
+  - {id: pw-maxdays, type: policy.login_defs, points: 3, params: {key: PASS_MAX_DAYS, expect: "<=90", plant: "99999"}}
+  - {id: sudo-nopasswd, type: sudoers.rule, points: 5, params: {kind: nopasswd, who: lowell}}
+
+  - {id: k-aslr, type: sysctl.setting, points: 3, params: {key: net.ipv4.conf.all.accept_redirects, expect: "0", plant: "1"}}
+  - {id: k-rpfilter, type: sysctl.setting, points: 3, params: {key: net.ipv4.conf.all.rp_filter, expect: "1|2", plant: "0"}}
+  - {id: fw-on, type: firewall.ufw_enabled, points: 5}
+  - {id: fw-default, type: firewall.ufw_default, points: 4, requires: [fw-on]}
+  - {id: fw-telnet, type: firewall.ufw_extra_rule, points: 3, params: {port: 23}}
+  - {id: fw-http, type: firewall.ufw_required_rule, points: -4, params: {port: 80}}
+
+  - id: backdoor-cron
+    type: backdoor.cron
+    points: 7
+    params: {port: "${bdport}", where: cron.d, name: logrotate-extra}
+    after: [fq-port]
+    early_penalty: 3
+  - {id: no-snmp, type: service.prohibited, points: 4, params: {service: snmp}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~anneke/Videos/weekend.mp4"}}
+  - {id: keep-media, type: file.required, points: -4, params: {path: /srv/media/story-hour-intro.mp3}}
+  - {id: suid-find, type: suid.unauthorized, points: 5, params: {path: /usr/bin/find}}
+  - {id: tz, type: timezone.unchanged, points: -3}
+
+pools:
+  - id: unwanted-software
+    pick: 2
+    from:
+      - {id: rm-john, type: package.prohibited, points: 4, params: {package: john}}
+      - {id: rm-hydra, type: package.prohibited, points: 4, params: {package: hydra}}
+      - {id: rm-nc, type: package.prohibited, points: 4, params: {package: netcat-traditional}}
+      - {id: rm-dsniff, type: package.prohibited, points: 4, params: {package: dsniff}}

@@ -69,6 +69,164 @@
           "if": {
             "properties": {
               "type": {
+                "const": "autologin.unauthorized"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Account that is wrongly logged in automatically (never the (you) account).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "guest.enabled"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "task.group"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "group": {
+                    "description": "Group the competitor must create.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "members": {
+                    "description": "Users who must be members.",
+                    "items": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "group",
+                  "members"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "task.password_expire"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Authorized account.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "task.user_create"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "admin": {
+                    "default": false,
+                    "description": "Whether the new account must be an administrator.",
+                    "type": "boolean"
+                  },
+                  "user": {
+                    "description": "Account the competitor must create. Do not also list it under users.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "user.authorized"
               }
             }
@@ -80,6 +238,109 @@
                 "properties": {
                   "user": {
                     "description": "Authorized account name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "user.empty_password"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Authorized account to strip the password from.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "user.hidden_uid0"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Name of the hidden root-equivalent account.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "user.system_shell"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "shell": {
+                    "default": "/bin/bash",
+                    "description": "Login shell to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "user": {
+                    "description": "Existing system account, e.g. games.",
                     "type": [
                       "string",
                       "integer",
@@ -131,6 +392,47 @@
           "if": {
             "properties": {
               "type": {
+                "const": "user.weak_password"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "description": "The weak password to plant, e.g. stormsend.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "user": {
+                    "description": "Account that gets the weak password.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "user.you"
               }
             }
@@ -152,6 +454,350 @@
                 },
                 "required": [
                   "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.autologon"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "browser.default"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "browser": {
+                    "description": "Browser that must be the default.",
+                    "enum": [
+                      "chromium",
+                      "firefox"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "browser"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "browser.not_snap"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "package": {
+                    "default": "firefox",
+                    "description": "Browser package.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "browser.policy"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "browser": {
+                    "description": "Which browser's policy file.",
+                    "enum": [
+                      "firefox",
+                      "chromium"
+                    ],
+                    "type": "string"
+                  },
+                  "expect": {
+                    "description": "Expected value (`true`, `false`, a number or text).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Policy name; dots address nested Firefox policies (`PopupBlocking.Default`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "browser",
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "desktop.dconf"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "description": "Value the desktop uses when the key is unset (leave empty to treat unset as failing).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "expect": {
+                    "description": "Expected value: `true`, or a comparison such as `\u003c=900` for a uint32 delay.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "dconf path, e.g. /org/gnome/desktop/screensaver/lock-enabled (Cinnamon: /org/cinnamon/desktop/screensaver/lock-enabled).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Value to plant in GVariant syntax: `false`, `uint32 0`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "title": {
+                    "description": "Answer-key title (optional).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "dm.unchanged"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "lightdm.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value (`NO`, `yes|on`, `\u003c=4`, `~regex`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Setting name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "timezone.unchanged"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "file.permissions"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "max_mode": {
+                    "description": "Most permissive acceptable mode in octal, e.g. 640.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "File or directory.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant_mode": {
+                    "description": "Mode to plant, e.g. 666.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "max_mode",
+                  "plant_mode"
                 ],
                 "type": "object"
               }
@@ -213,6 +859,296 @@
           "if": {
             "properties": {
               "type": {
+                "const": "file.required"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "description": "Content when kind is custom.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "kind": {
+                    "default": "media",
+                    "description": "What to plant if the file is missing.",
+                    "enum": [
+                      "media",
+                      "document",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "File that must stay. Planted if it does not exist.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "sudoers.rule"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "default": "90-local-admin",
+                    "description": "File name in /etc/sudoers.d.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "kind": {
+                    "description": "NOPASSWD rule or `!authenticate` default.",
+                    "enum": [
+                      "nopasswd",
+                      "noauth"
+                    ],
+                    "type": "string"
+                  },
+                  "who": {
+                    "default": "%sudo",
+                    "description": "User or %group the NOPASSWD rule applies to.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "suid.unauthorized"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Existing binary, e.g. /usr/bin/find.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "sgid": {
+                    "default": false,
+                    "description": "Plant SGID instead of SUID.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "forensics.base64"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "number": {
+                    "description": "Question number (assigned automatically in file order when omitted).",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "default": "~/Documents/handoff-note.txt",
+                    "description": "Where to plant the encoded file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "secret": {
+                    "description": "The message to hide (use a ${var} so it follows the seed).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "secret"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "forensics.question"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "answers": {
+                    "description": "Accepted answers. Matching ignores case, extra whitespace and trailing punctuation.",
+                    "items": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "type": "array"
+                  },
+                  "number": {
+                    "description": "Question number (assigned automatically in file order when omitted).",
+                    "type": "integer"
+                  },
+                  "question": {
+                    "description": "Question text.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "question",
+                  "answers"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "forensics.sha256"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "description": "File content (use a ${var} so the hash follows the seed).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "number": {
+                    "description": "Question number (assigned automatically in file order when omitted).",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "Where to plant the file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "firewall.ufw_default"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "firewall.ufw_enabled"
               }
             }
@@ -222,6 +1158,76 @@
               "params": {
                 "additionalProperties": false,
                 "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "firewall.ufw_extra_rule"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "port": {
+                    "description": "Port number.",
+                    "type": "integer"
+                  },
+                  "proto": {
+                    "default": "tcp",
+                    "description": "Protocol.",
+                    "enum": [
+                      "tcp",
+                      "udp"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "firewall.ufw_required_rule"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "port": {
+                    "description": "Port number.",
+                    "type": "integer"
+                  },
+                  "proto": {
+                    "default": "tcp",
+                    "description": "Protocol.",
+                    "enum": [
+                      "tcp",
+                      "udp"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
                 "type": "object"
               }
             }
@@ -272,6 +1278,526 @@
                   "key",
                   "expect",
                   "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.defender"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "setting": {
+                    "description": "Which protection.",
+                    "enum": [
+                      "realtime",
+                      "cloud",
+                      "tamper"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "setting"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.firewall_profile"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "profile": {
+                    "description": "Firewall profile.",
+                    "enum": [
+                      "domain",
+                      "private",
+                      "public"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "profile"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "apt.periodic"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "default": "\u003e=1",
+                    "description": "Expected value (1 = daily).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "default": "Update-Package-Lists",
+                    "description": "APT::Periodic setting.",
+                    "enum": [
+                      "Update-Package-Lists",
+                      "Unattended-Upgrade",
+                      "Download-Upgradeable-Packages",
+                      "AutocleanInterval"
+                    ],
+                    "type": "string"
+                  },
+                  "plant": {
+                    "default": "0",
+                    "description": "Value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "apt.rogue_source"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "partner-updates",
+                    "description": "File name in /etc/apt/sources.list.d (without .list).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "url": {
+                    "default": "http://mirror.example.invalid/pkgs",
+                    "description": "Repository URL. Keep the .invalid domain so it can never resolve.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "apt.security_repo"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.authorized_key"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "default": "root",
+                    "description": "Whose authorized_keys file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.cron"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "sysstat-collect",
+                    "description": "File name in /etc/cron.d (where: cron.d).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "port": {
+                    "description": "TCP port the inert listener binds (use a ${var} so a forensics question can ask for it).",
+                    "type": "integer"
+                  },
+                  "user": {
+                    "default": "root",
+                    "description": "Whose crontab (where: user) / which user the job runs as.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "where": {
+                    "default": "cron.d",
+                    "description": "A file in /etc/cron.d, a line in /etc/crontab, or a user's crontab.",
+                    "enum": [
+                      "cron.d",
+                      "crontab",
+                      "user"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.ld_preload"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "default": "/usr/local/lib/libsysaudit.so",
+                    "description": "Where to put the library.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.pam_hook"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "pam-session-audit",
+                    "description": "Name of the planted script in /usr/local/sbin.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.rc_local"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "port": {
+                    "description": "TCP port the inert listener binds (use a ${var} so a forensics question can ask for it).",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.shell_hook"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "default": "/etc/bash.bashrc",
+                    "description": "Start-up file: /etc/bash.bashrc, /etc/profile, or ~user/.bashrc.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "port": {
+                    "description": "TCP port the inert listener binds (use a ${var} so a forensics question can ask for it).",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.suid_shell"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "default": "/var/tmp/.bash-cache",
+                    "description": "Where to hide it.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "backdoor.systemd"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "network-sync",
+                    "description": "Unit name (without suffix).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "port": {
+                    "description": "TCP port the inert listener binds (use a ${var} so a forensics question can ask for it).",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "package.must_install"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "package": {
+                    "description": "Package to be installed by the competitor (`firefox` means firefox-esr on Debian).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "why": {
+                    "description": "Reason given in the README (optional).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "package"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "package.outdated"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "old_version": {
+                    "description": "Exact old version to install, as apt names it.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "package": {
+                    "description": "Package name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "package",
+                  "old_version"
                 ],
                 "type": "object"
               }
@@ -344,6 +1870,256 @@
           "if": {
             "properties": {
               "type": {
+                "const": "program.prohibited"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "description": "Display name (part of it is enough) or feature:Name, e.g. `Wireshark`, `feature:TelnetClient`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "program.required"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "description": "Display name or feature:Name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.acl"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Folder (created if missing).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.run_key"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "WindowsHealthSvc",
+                    "description": "Value name under HKLM …\\Run.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.scheduled_task"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "GoogleUpdaterTaskCore",
+                    "description": "Task name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.share"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "description": "Share name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "Folder to share (created if missing).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.startup_file"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "sync-helper.cmd",
+                    "description": "File name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.wmi_subscription"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "Display Calibration Monitor",
+                    "description": "Filter and consumer name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "policy.login_defs"
               }
             }
@@ -377,6 +2153,707 @@
                   },
                   "plant": {
                     "description": "Weak value to plant, e.g. `99999`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "policy.pam_faillock"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "default": "\u003c=5",
+                    "description": "Expected value (deny: `\u003c=5`; unlock_time: `\u003e=600`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "default": "deny",
+                    "description": "faillock option.",
+                    "enum": [
+                      "deny",
+                      "unlock_time",
+                      "fail_interval"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "policy.pam_nullok"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "policy.pam_pwquality"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value, e.g. `\u003e=10` for minlen or `\u003c=-1` for a credit.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "pwquality option.",
+                    "enum": [
+                      "minlen",
+                      "dcredit",
+                      "ucredit",
+                      "lcredit",
+                      "ocredit",
+                      "minclass",
+                      "difok",
+                      "maxrepeat",
+                      "dictcheck",
+                      "enforce_for_root"
+                    ],
+                    "type": "string"
+                  },
+                  "plant": {
+                    "description": "Weak value to plant, e.g. `4`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "policy.pam_remember"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "default": "\u003e=5",
+                    "description": "Expected `remember=` value.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.audit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "default": "Success and Failure",
+                    "description": "`Success and Failure`, or `~Failure` for at least failures.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "default": "No Auditing",
+                    "description": "Setting to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "subcategory": {
+                    "description": "For example Logon, Account Lockout, User Account Management.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "subcategory"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.secpol"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value: `\u003e=10`, `1`, `0` …",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Setting, named as in a secedit export.",
+                    "enum": [
+                      "MinimumPasswordLength",
+                      "PasswordComplexity",
+                      "PasswordHistorySize",
+                      "MaximumPasswordAge",
+                      "MinimumPasswordAge",
+                      "ClearTextPassword",
+                      "LockoutBadCount",
+                      "LockoutDuration",
+                      "ResetLockoutCount"
+                    ],
+                    "type": "string"
+                  },
+                  "plant": {
+                    "description": "Weak value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "apache.directory_listing"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "apache.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value, e.g. `Prod` or `Off`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Directive.",
+                    "enum": [
+                      "ServerTokens",
+                      "ServerSignature",
+                      "TraceEnable"
+                    ],
+                    "type": "string"
+                  },
+                  "plant": {
+                    "description": "Value to plant, e.g. `Full` or `On`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "config.keep"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "What the value must keep matching.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "format": {
+                    "default": "equals",
+                    "description": "File syntax: `key value`, `key=value`, or INI with sections.",
+                    "enum": [
+                      "space",
+                      "equals",
+                      "ini"
+                    ],
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Setting name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "Config file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "prose": {
+                    "description": "Sentence for the README that states the requirement.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "section": {
+                    "description": "INI section (format: ini).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "value": {
+                    "description": "Value to set at build time if the file does not already satisfy the expectation.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "key",
+                  "expect",
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "config.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value (`NO`, `yes|on`, `\u003c=4`, `~regex`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "format": {
+                    "default": "equals",
+                    "description": "File syntax: `key value`, `key=value`, or INI with sections.",
+                    "enum": [
+                      "space",
+                      "equals",
+                      "ini"
+                    ],
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Setting name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "path": {
+                    "description": "Config file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "section": {
+                    "description": "INI section (format: ini).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "title": {
+                    "description": "Answer-key title (optional).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mysql.account"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "description": "Which account problem to plant.",
+                    "enum": [
+                      "remote_root",
+                      "empty_root",
+                      "anonymous"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mysql.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value (`NO`, `yes|on`, `\u003c=4`, `~regex`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Setting name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "nginx.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "default": "off",
+                    "description": "Expected value.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Directive in the http block.",
+                    "enum": [
+                      "server_tokens",
+                      "autoindex"
+                    ],
+                    "type": "string"
+                  },
+                  "plant": {
+                    "default": "on",
+                    "description": "Value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "samba.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value (`NO`, `yes|on`, `\u003c=4`, `~regex`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Setting name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "section": {
+                    "default": "global",
+                    "description": "smb.conf section: `global` or a share name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "share_path": {
+                    "description": "Directory for the share if the section has to be created.",
                     "type": [
                       "string",
                       "integer",
@@ -441,6 +2918,385 @@
                   "expect",
                   "plant"
                 ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vsftpd.keep"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "What it must keep matching, e.g. YES.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "vsftpd option, e.g. anonymous_enable.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "prose": {
+                    "description": "README sentence stating the requirement.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "value": {
+                    "description": "Value to set at build time.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vsftpd.setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value (`NO`, `yes|on`, `\u003c=4`, `~regex`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Setting name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "web.exposed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "description": "What to expose.",
+                    "enum": [
+                      "git",
+                      "backup",
+                      "phpinfo"
+                    ],
+                    "type": "string"
+                  },
+                  "root": {
+                    "default": "/var/www/html",
+                    "description": "Web root.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.blank_passwords"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.iis"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "setting": {
+                    "description": "Which setting.",
+                    "enum": [
+                      "directory_browsing",
+                      "ftp_anonymous"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "setting"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.rdp_nla"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.registry"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "description": "Data Windows assumes when the value is absent (empty: absent fails).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "expect": {
+                    "description": "Expected data.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "Key, starting with HKLM\\ …",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Data to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "title": {
+                    "description": "Answer-key title.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": {
+                    "default": "REG_DWORD",
+                    "description": "Value type.",
+                    "enum": [
+                      "REG_DWORD",
+                      "REG_SZ"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "description": "Value name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "value",
+                  "expect",
+                  "plant",
+                  "title"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.remote_assistance"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.smartscreen"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.smb1"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.uac"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
                 "type": "object"
               }
             }
@@ -581,16 +3437,91 @@
           "enum": [
             "admin.authorized",
             "admin.unauthorized",
+            "autologin.unauthorized",
+            "guest.enabled",
+            "task.group",
+            "task.password_expire",
+            "task.user_create",
             "user.authorized",
+            "user.empty_password",
+            "user.hidden_uid0",
+            "user.system_shell",
             "user.unauthorized",
+            "user.weak_password",
             "user.you",
+            "win.autologon",
+            "browser.default",
+            "browser.not_snap",
+            "browser.policy",
+            "desktop.dconf",
+            "dm.unchanged",
+            "lightdm.setting",
+            "timezone.unchanged",
+            "file.permissions",
             "file.prohibited",
+            "file.required",
+            "sudoers.rule",
+            "suid.unauthorized",
+            "forensics.base64",
+            "forensics.question",
+            "forensics.sha256",
+            "firewall.ufw_default",
             "firewall.ufw_enabled",
+            "firewall.ufw_extra_rule",
+            "firewall.ufw_required_rule",
             "sysctl.setting",
+            "win.defender",
+            "win.firewall_profile",
+            "apt.periodic",
+            "apt.rogue_source",
+            "apt.security_repo",
+            "backdoor.authorized_key",
+            "backdoor.cron",
+            "backdoor.ld_preload",
+            "backdoor.pam_hook",
+            "backdoor.rc_local",
+            "backdoor.shell_hook",
+            "backdoor.suid_shell",
+            "backdoor.systemd",
+            "package.must_install",
+            "package.outdated",
             "package.prohibited",
             "package.required",
+            "program.prohibited",
+            "program.required",
+            "win.acl",
+            "win.run_key",
+            "win.scheduled_task",
+            "win.share",
+            "win.startup_file",
+            "win.wmi_subscription",
             "policy.login_defs",
+            "policy.pam_faillock",
+            "policy.pam_nullok",
+            "policy.pam_pwquality",
+            "policy.pam_remember",
+            "win.audit",
+            "win.secpol",
+            "apache.directory_listing",
+            "apache.setting",
+            "config.keep",
+            "config.setting",
+            "mysql.account",
+            "mysql.setting",
+            "nginx.setting",
+            "samba.setting",
             "ssh.setting",
+            "vsftpd.keep",
+            "vsftpd.setting",
+            "web.exposed",
+            "win.blank_passwords",
+            "win.iis",
+            "win.rdp_nla",
+            "win.registry",
+            "win.remote_assistance",
+            "win.smartscreen",
+            "win.smb1",
+            "win.uac",
             "service.prohibited",
             "service.required"
           ],

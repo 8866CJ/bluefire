@@ -61,6 +61,11 @@ func TestValidationErrors(t *testing.T) {
 		{"account listed twice", "checks: []\nusers2: 1\n", "unknown key"},
 		{"early without after", "checks:\n  - {id: a, type: user.unauthorized, points: 3, params: {user: x}, early_penalty: 2}\n", "early_penalty needs an `after` list"},
 		{"plant satisfies expect", "checks:\n  - {id: a, type: ssh.setting, points: 3, params: {key: X11Forwarding, expect: 'no', plant: 'no'}}\n", "plant value already satisfies expect"},
+		{"service and its package", "checks:\n  - {id: a, type: service.prohibited, points: 3, params: {service: vsftpd}}\n  - {id: b, type: package.prohibited, points: 3, params: {package: vsftpd}}\n", "one fix would score twice"},
+		{"user and admin", "checks:\n  - {id: a, type: user.unauthorized, points: 3, params: {user: zed}}\n  - {id: b, type: admin.unauthorized, points: 3, params: {user: zed}}\n", "one fix would score twice"},
+		{"dedicated and generic config", "checks:\n  - {id: a, type: ssh.setting, points: 3, params: {key: PermitRootLogin, expect: 'no', plant: 'yes'}}\n  - {id: b, type: config.setting, points: 3, params: {path: /etc/ssh/sshd_config, format: space, key: permitrootlogin, expect: 'no', plant: 'yes'}}\n", "one fix would score twice"},
+		{"requires a penalty", "checks:\n  - {id: a, type: package.required, points: -3, params: {package: vim}}\n  - {id: b, type: user.unauthorized, points: 3, params: {user: zed}, requires: [a]}\n", "is a penalty check"},
+		{"octal-looking variable", "vars: {m: {pick_from: ['0777']}}\nchecks:\n  - {id: a, type: file.permissions, points: 3, params: {path: /etc/shadow, max_mode: '640', plant_mode: \"${m}\"}}\n  - {id: a, type: user.unauthorized, points: 1, params: {user: q}}\n", "duplicate check id"},
 		{"yaml syntax", "checks: [\n", "s.yaml:"},
 	}
 	for _, c := range cases {

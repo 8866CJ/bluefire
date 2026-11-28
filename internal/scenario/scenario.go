@@ -270,6 +270,34 @@ func Load(file string, data []byte, seed *int64) (res *Resolved, diags []Diag) {
 		}
 	}
 	r.addAutoPenalties()
+	// Forensics questions are numbered in file order unless numbered explicitly.
+	used, next := map[int]bool{}, 1
+	for _, c := range r.Checks {
+		if n, ok := c.Params["number"].(int); ok && strings.HasPrefix(c.Type, "forensics.") {
+			if used[n] {
+				diags = append(diags, Diag{File: file, Line: max(c.Line, 1), Col: max(c.Col, 1), Path: "/checks", Msg: fmt.Sprintf("two forensics questions use number %d; they would overwrite each other's file", n)})
+			}
+			used[n] = true
+		}
+	}
+	if HasErrors(diags) {
+		return nil, sortDiags(diags)
+	}
+	for i := range r.Checks {
+		c := &r.Checks[i]
+		if !strings.HasPrefix(c.Type, "forensics.") {
+			continue
+		}
+		if _, ok := c.Params["number"]; !ok {
+			for used[next] {
+				next++
+			}
+			if c.Params == nil {
+				c.Params = map[string]any{}
+			}
+			c.Params["number"], used[next] = next, true
+		}
+	}
 	// References to pool members that were not picked are dropped.
 	have := map[string]bool{}
 	for _, c := range r.Checks {
@@ -454,10 +482,11 @@ func substitute(n *yaml.Node, vars map[string]string, path string, add addFn) {
 			return
 		}
 		n.Value = out
-		if whole && n.Style == 0 {
+		if whole {
 			// Let "${port}" become an integer when its value is one.
 			n.Tag = ""
-			if _, err := strconv.Atoi(out); err == nil {
+			// only canonical integers: "0777" or "0123" must stay text
+			if v, err := strconv.Atoi(out); err == nil && strconv.Itoa(v) == out {
 				n.Tag = "!!int"
 			} else {
 				n.Tag = "!!str"

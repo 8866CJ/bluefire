@@ -63,6 +63,9 @@ func (m *userUnauth) Describe() Desc {
 }
 func (m *userUnauth) Inject(c *Ctx) error { return ensureUser(c, m.user) }
 func (m *userUnauth) Check(c *Ctx) (check.State, string) {
+	if st, e, bad := hostErr(c); bad {
+		return st, e
+	}
 	if u, ok := host.FindUser(c.Host, m.user); ok {
 		return check.Fail, ev("user %s still exists (uid %d)", m.user, u.UID)
 	}
@@ -79,6 +82,9 @@ func (m *userAuth) Describe() Desc {
 }
 func (m *userAuth) Inject(c *Ctx) error { return ensureUser(c, m.user) }
 func (m *userAuth) Check(c *Ctx) (check.State, string) {
+	if st, e, bad := hostErr(c); bad {
+		return st, e
+	}
 	if _, ok := host.FindUser(c.Host, m.user); ok {
 		return check.Pass, ev("user %s exists", m.user)
 	}
@@ -91,7 +97,8 @@ type adminUnauth struct{ user string }
 func (m *adminUnauth) Describe() Desc {
 	return Desc{Title: "User " + m.user + " is no longer an administrator",
 		Fix:     "Remove " + m.user + " from the administrators group (Linux: `sudo gpasswd -d " + m.user + " sudo`; Windows: `net localgroup Administrators " + m.user + " /delete`). The README lists them as a standard user.",
-		Changes: []string{"ensure user " + m.user + " exists", "add " + m.user + " to the administrators group"}, Dedupe: "admin:" + m.user}
+		Changes: []string{"ensure user " + m.user + " exists", "add " + m.user + " to the administrators group"}, Dedupe: "admin:" + m.user,
+		Also: []string{"account:" + m.user}} // deleting the account also clears this
 }
 func (m *adminUnauth) Inject(c *Ctx) error {
 	if err := ensureUser(c, m.user); err != nil {
@@ -105,6 +112,9 @@ func (m *adminUnauth) Inject(c *Ctx) error {
 	return nil
 }
 func (m *adminUnauth) Check(c *Ctx) (check.State, string) {
+	if st, e, bad := hostErr(c); bad {
+		return st, e
+	}
 	if host.IsAdmin(c.Host, m.user) {
 		return check.Fail, ev("%s is a member of an administrators group", m.user)
 	}
@@ -138,6 +148,9 @@ func (m *adminAuth) Inject(c *Ctx) error {
 	return nil
 }
 func (m *adminAuth) Check(c *Ctx) (check.State, string) {
+	if st, e, bad := hostErr(c); bad {
+		return st, e
+	}
 	if host.IsAdmin(c.Host, m.user) {
 		return check.Pass, ev("%s is an administrator", m.user)
 	}
@@ -185,6 +198,9 @@ func (m *userYou) Inject(c *Ctx) error {
 	return nil
 }
 func (m *userYou) Check(c *Ctx) (check.State, string) {
+	if st, e, bad := hostErr(c); bad {
+		return st, e
+	}
 	u, ok := host.FindUser(c.Host, m.user)
 	switch {
 	case !ok:

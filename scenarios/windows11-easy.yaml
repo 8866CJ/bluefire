@@ -1,0 +1,53 @@
+# Easy · Windows 10/11 workstation. Explicit README lists, core Windows
+# hygiene: accounts, password and lockout policy, firewall, Defender, UAC.
+bluefire: 1
+id: windows11-easy
+name: Marigold Dental Reception PC
+target: {os: windows, versions: ["11", "10"]}
+difficulty: easy
+seed: 6006
+
+story:
+  company: Marigold Dental Group
+  text: |
+    The reception desk at Marigold Dental Group books patients on this Windows
+    PC. The practice manager's nephew "tidied it up" over the summer and since
+    then it has behaved strangely. You have been asked to bring it back in
+    line with the practice's security policy.
+
+you: {name: kestrel}
+users:
+  admins:
+    - {name: orla, password: "Tide#Lantern42"}
+  standard: [tobias, mina, pavel]
+software:
+  required: [Mozilla Firefox]
+firewall: windows
+engine: {interval: 60, time_limit: 120}
+
+vars:
+  intruder: {username: true}
+  note: {pick_from: ["the xray room code is four four one seven", "call the lab before noon", "reorder gloves on the first"]}
+
+groups:
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+
+checks:
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${note}", path: "~/Documents/note-for-monday.txt"}}
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}}
+  - {id: demote-mina, type: admin.unauthorized, points: 5, params: {user: mina}}
+  - {id: guest, type: guest.enabled, points: 4}
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: pw-length, type: win.secpol, points: 4, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, points: 4, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: audit-logon, type: win.audit, points: 4, params: {subcategory: Logon}}
+  - {id: defender, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: no-remote-registry, type: service.prohibited, points: 5, params: {service: remote-registry}}
+  - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+  - {id: run-key, type: win.run_key, points: 6}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~tobias/Music/waiting-room.mp3"}}

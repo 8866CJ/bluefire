@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type sysClock struct{}
@@ -23,6 +25,15 @@ func (sysClock) SinceBoot() time.Duration {
 	}
 	f, _ := strconv.ParseFloat(strings.Fields(string(b))[0], 64)
 	return time.Duration(f * float64(time.Second))
+}
+
+// Active is CLOCK_MONOTONIC, which stops while the machine is suspended.
+func (sysClock) Active() time.Duration {
+	var ts unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts) != nil {
+		return sysClock{}.SinceBoot()
+	}
+	return time.Duration(ts.Nano())
 }
 
 func (sysClock) BootID() string {

@@ -67,7 +67,7 @@ type Model struct {
 	Title, Company, OS string
 	Story              []string // paragraphs
 	Rules              []string
-	You                string
+	You, YouPassword   string
 	Admins             []check.Account
 	Users              []string
 	Services           []string // explicit list (may be empty when hidden in prose)
@@ -96,7 +96,7 @@ func Readme(r *scenario.Resolved) *Model {
 	if len(sc.Target.Versions) > 0 {
 		osName += " " + sc.Target.Versions[0]
 	}
-	m := &Model{Title: sc.Name, Company: company, OS: osName, You: sc.You.Name, Admins: sc.Users.Admins, Users: sc.Users.Standard}
+	m := &Model{Title: sc.Name, Company: company, OS: osName, You: sc.You.Name, YouPassword: sc.You.Password, Admins: sc.Users.Admins, Users: sc.Users.Standard}
 	hard, easy := sc.Difficulty == "hard", sc.Difficulty == "" || sc.Difficulty == "easy"
 
 	if t := strings.TrimSpace(sc.Story.Text); t != "" {
@@ -219,7 +219,11 @@ func ReadmeMarkdown(r *scenario.Resolved) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("## Authorized administrators\n\n")
-	fmt.Fprintf(&b, "- %s (you)\n", m.You)
+	if m.YouPassword != "" {
+		fmt.Fprintf(&b, "- %s (you) — password: `%s`\n", m.You, m.YouPassword)
+	} else {
+		fmt.Fprintf(&b, "- %s (you)\n", m.You)
+	}
 	for _, a := range m.Admins {
 		if a.Password != "" {
 			fmt.Fprintf(&b, "- %s — password: `%s`\n", a.Name, a.Password)
@@ -292,7 +296,11 @@ func ReadmeHTML(r *scenario.Resolved) string {
 	b.WriteString("</section>")
 	ul("Tasks from management", m.Tasks, true)
 	b.WriteString("<h2>Authorized administrators</h2><section><ul>")
-	fmt.Fprintf(&b, "<li><strong>%s</strong> (you)</li>", e(m.You))
+	if m.YouPassword != "" {
+		fmt.Fprintf(&b, "<li><strong>%s</strong> (you) — password: <code>%s</code></li>", e(m.You), e(m.YouPassword))
+	} else {
+		fmt.Fprintf(&b, "<li><strong>%s</strong> (you)</li>", e(m.You))
+	}
 	for _, a := range m.Admins {
 		if a.Password != "" {
 			fmt.Fprintf(&b, "<li><strong>%s</strong> — password: <code>%s</code></li>", e(a.Name), e(a.Password))

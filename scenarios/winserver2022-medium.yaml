@@ -1,0 +1,85 @@
+# Medium · Windows Server 2019/2022 file and web server. IIS, file sharing and
+# Remote Desktop are required; the print spooler is a scored removal.
+# Service startup type AND running state are both scored.
+bluefire: 1
+id: winserver2022-medium
+name: Ashgrove County Records Server
+target: {os: windows-server, versions: ["2022", "2019"]}
+difficulty: medium
+seed: 7007
+
+story:
+  company: Ashgrove County Clerk's Office
+  text: |
+    The Ashgrove County Clerk's Office publishes meeting records from this
+    Windows Server and keeps scanned deeds on its file shares. Staff manage
+    it over Remote Desktop. After a contractor's laptop was found infected,
+    the county asked for every system that contractor touched to be reviewed,
+    starting with this one. The public records site must stay online.
+
+you: {name: wren}
+users:
+  admins:
+    - {name: halloran, password: "Quartz!Meadow77"}
+  standard: [dmitri, saoirse, lowell]
+services:
+  critical: [iis, smb, rdp]
+business_dirs: ['C:\Records']
+firewall: windows
+penalty_points: 5
+engine: {interval: 60, time_limit: 180, stop_penalty: 5}
+
+vars:
+  intruder: {username: true}
+  task: {pick_from: [AdobeFlashSync, OneDriveStandaloneFix, EdgeUpdateBroker]}
+  ref: {hex: 5}
+
+groups:
+  - {id: passwords, title: Password policy, points: 12, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+
+checks:
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script from C:\\ProgramData at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\Records\index-${ref}.txt', content: "Deed index ${ref}\r\n"}}
+
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-lowell, type: admin.unauthorized, points: 4, params: {user: lowell}}
+  - {id: dmitri-blank, type: user.empty_password, points: 4, params: {user: dmitri}}
+  - {id: clerks, type: task.group, points: 4, params: {group: DeedClerks, members: [dmitri, saoirse]}}
+  - {id: guest, type: guest.enabled, points: 3}
+
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: smb1, type: win.smb1, points: 5}
+  - {id: iis-browse, type: win.iis, points: 5, params: {setting: directory_browsing}}
+  - {id: ftp-anon, type: win.iis, points: 5, params: {setting: ftp_anonymous}}
+  - {id: open-share, type: win.share, points: 5, params: {name: "Scans$", path: 'C:\Scans'}}
+  - {id: open-acl, type: win.acl, points: 5, params: {path: 'C:\Records\Sealed'}}
+  - {id: keep-record, type: file.required, points: -5, params: {path: 'C:\Records\council-2025-03.mp4'}}
+
+  - {id: no-spooler, type: service.prohibited, points: 5, params: {service: spooler}}
+  - {id: fw-public, type: win.firewall_profile, points: 4, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 4, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, params: {setting: cloud}}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+
+  - id: bd-task
+    type: win.scheduled_task
+    points: 6
+    params: {name: "${task}"}
+    after: [fq-task]
+    early_penalty: 3
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7}
+  - {id: bd-startup, type: win.startup_file, points: 5}
+  - {id: bd-run, type: win.run_key, points: 5, params: {name: SecurityHealthTray}}

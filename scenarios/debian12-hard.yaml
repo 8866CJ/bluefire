@@ -1,0 +1,90 @@
+# Hard · Debian 12 branch server: Samba and MariaDB are required, and the
+# machine routes between two networks (so ip_forward must NOT be "fixed").
+bluefire: 1
+id: debian12-hard
+name: Northgate Mutual Branch Server
+target: {os: debian, versions: ["12"]}
+difficulty: hard
+seed: 5005
+
+story:
+  company: Northgate Mutual Savings
+  text: |
+    The Elm Street branch of Northgate Mutual Savings runs on this Debian
+    server. Tellers open shared documents from it all day and the queue
+    display reads from its database. An internal audit rated the server
+    "unacceptable" and head office wants it fixed before the examiners arrive,
+    with no interruption to the branch.
+
+you: {name: sorrel}
+users:
+  admins:
+    - {name: gideon, password: "Vault=Linden204"}
+  standard: [maeve, ottoline, casimir, bram]
+services:
+  critical: [samba, mariadb]
+software:
+  required: [rsync]
+routes_traffic: true
+firewall: ufw
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8}
+
+vars:
+  intruder: {username: true}
+  msg: {pick_from: ["wire cutoff is three pm", "vault audit moved to tuesday", "courier badge number nine one seven"]}
+  hookport: {int_range: [41000, 48999]}
+
+groups:
+  - {id: db, title: Database accounts and network exposure, points: 14, mode: all_or_nothing}
+
+checks:
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~maeve/Documents/reminder.txt"}}
+  - id: fq-hook
+    type: forensics.question
+    points: 7
+    params:
+      question: "A line added to a system-wide shell start-up file opens a network listener at every login. Which TCP port does it use?"
+      answers: ["${hookport}", "${hookport}/tcp"]
+
+  - {id: smb-guest, type: samba.setting, points: 6, params: {section: teller-scans, share_path: /srv/samba/teller-scans, key: "guest ok", expect: "no", plant: "yes"}}
+  - {id: smb-v1, type: samba.setting, points: 5, params: {key: "server min protocol", expect: "~^SMB[23]", plant: "NT1"}}
+  - {id: smb-map, type: samba.setting, points: 4, params: {key: "map to guest", expect: "never", plant: "bad user"}}
+
+  - {id: db-bind, type: mysql.setting, group: db, params: {key: bind-address, expect: "127.0.0.1|localhost|::1", plant: "0.0.0.0"}}
+  - {id: db-remote-root, type: mysql.account, group: db, params: {kind: remote_root}}
+  - {id: db-anon, type: mysql.account, group: db, params: {kind: anonymous}}
+
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: bram-admin, type: admin.unauthorized, points: 4, params: {user: bram}}
+  - {id: casimir-weak, type: user.weak_password, points: 4, params: {user: casimir, password: sunshine}}
+  - {id: games-shell, type: user.system_shell, points: 4, params: {user: games}}
+  - {id: task-auditors, type: task.group, points: 4, params: {group: auditors, members: [maeve, ottoline]}}
+  - {id: new-admin, type: task.user_create, points: 5, params: {user: thaddeus, admin: true}}
+
+  - {id: lockout, type: policy.pam_faillock, points: 5, params: {key: deny, expect: "<=5"}}
+  - {id: pw-remember, type: policy.pam_remember, points: 4}
+  - {id: pw-maxdays, type: policy.login_defs, points: 3, params: {key: PASS_MAX_DAYS, expect: "<=90", plant: "99999"}}
+  - {id: sudo-nopasswd, type: sudoers.rule, points: 5, params: {kind: nopasswd, who: "%sudo", file: 99-branch}}
+  - {id: shadow-perms, type: file.permissions, points: 5, params: {path: /etc/shadow, max_mode: "640", plant_mode: "666"}}
+  - {id: home-perms, type: file.permissions, points: 3, params: {path: "~ottoline", max_mode: "750", plant_mode: "777"}}
+
+  - id: bd-hook
+    type: backdoor.shell_hook
+    points: 6
+    params: {port: "${hookport}", file: /etc/profile}
+    after: [fq-hook]
+    early_penalty: 3
+  - {id: bd-key, type: backdoor.authorized_key, points: 6, params: {user: gideon}}
+  - {id: bd-cron, type: backdoor.cron, points: 6, params: {port: 2323, where: crontab}}
+  - {id: suid-find, type: suid.unauthorized, points: 5, params: {path: /usr/bin/find}}
+  - {id: no-security-repo, type: apt.security_repo, points: 5}
+
+  - {id: fw-on, type: firewall.ufw_enabled, points: 5}
+  - {id: fw-smb, type: firewall.ufw_required_rule, points: -6, params: {port: 445}}
+  - {id: k-syn, type: sysctl.setting, points: 3, params: {key: net.ipv4.tcp_syncookies, expect: "1", plant: "0"}}
+  - {id: k-redirects, type: sysctl.setting, points: 3, params: {key: net.ipv4.conf.all.accept_redirects, expect: "0", plant: "1"}}
+  - {id: no-telnet, type: service.prohibited, points: 5, params: {service: telnet}}
+  - {id: rm-crack, type: package.prohibited, points: 4, params: {package: hydra}}
+  - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~bram/Downloads/members-export.csv", kind: pii}}
+  - {id: tz, type: timezone.unchanged, points: -4}

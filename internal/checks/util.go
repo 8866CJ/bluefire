@@ -170,8 +170,113 @@ func (s confStyle) unset(content, key string) string {
 	return strings.Join(out, "\n")
 }
 
+// kv is a way of reading and writing one key in a config file's text.
+type kv interface {
+	get(content, key string) (string, bool)
+	set(content, key, value string) string
+	unset(content, key string) string
+	sepText() string
+}
+
+func (s confStyle) sepText() string { return s.sep }
+
+// iniStyle addresses a key inside one [section] of an INI-like file
+// (smb.conf, my.cnf, lightdm.conf). Section and key names are case-insensitive
+// and, as in smb.conf, may contain spaces.
+type iniStyle struct{ section string }
+
+func (s iniStyle) sepText() string { return " = " }
+
+func iniKey(line string) (k, v string, ok bool) {
+	t := strings.TrimSpace(line)
+	if t == "" || t[0] == '#' || t[0] == ';' || t[0] == '[' {
+		return "", "", false
+	}
+	i := strings.Index(t, "=")
+	if i < 0 {
+		return strings.ToLower(t), "", true
+	}
+	return strings.ToLower(strings.Join(strings.Fields(t[:i]), " ")), strings.TrimSpace(t[i+1:]), true
+}
+
+func iniSection(line string) (string, bool) {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "[") && strings.Contains(t, "]") {
+		return strings.ToLower(strings.TrimSpace(t[1:strings.Index(t, "]")])), true
+	}
+	return "", false
+}
+
+func (s iniStyle) walk(content, key string, fn func(i int, val string)) (lines []string, secStart, secEnd int) {
+	lines = strings.Split(content, "\n")
+	cur, want := "", strings.ToLower(s.section)
+	k := strings.ToLower(strings.Join(strings.Fields(key), " "))
+	secStart, secEnd = -1, -1
+	for i, l := range lines {
+		if sec, ok := iniSection(l); ok {
+			if cur == want && secStart >= 0 && secEnd < 0 {
+				secEnd = i
+			}
+			cur = sec
+			if cur == want && secStart < 0 {
+				secStart = i
+			}
+			continue
+		}
+		if cur != want {
+			continue
+		}
+		if lk, v, ok := iniKey(l); ok && lk == k {
+			fn(i, v)
+		}
+	}
+	if secStart >= 0 && secEnd < 0 {
+		secEnd = len(lines)
+		for secEnd > secStart+1 && strings.TrimSpace(lines[secEnd-1]) == "" {
+			secEnd--
+		}
+	}
+	return
+}
+
+func (s iniStyle) get(content, key string) (val string, found bool) {
+	s.walk(content, key, func(_ int, v string) { val, found = v, true })
+	return
+}
+
+func (s iniStyle) set(content, key, value string) string {
+	var hits []int
+	lines, start, end := s.walk(content, key, func(i int, _ string) { hits = append(hits, i) })
+	newLine := key + " = " + value
+	if len(hits) > 0 {
+		lines[hits[len(hits)-1]] = newLine
+		return strings.Join(lines, "\n")
+	}
+	if start < 0 {
+		c := strings.TrimRight(content, "\n")
+		if c != "" {
+			c += "\n\n"
+		}
+		return c + "[" + s.section + "]\n" + newLine + "\n"
+	}
+	out := append(append(append([]string{}, lines[:end]...), newLine), lines[end:]...)
+	return strings.Join(out, "\n")
+}
+
+func (s iniStyle) unset(content, key string) string {
+	drop := map[int]bool{}
+	lines, _, _ := s.walk(content, key, func(i int, _ string) { drop[i] = true })
+	var out []string
+	for i, l := range lines {
+		if !drop[i] {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 // plantConf sets key=value in path, remembering enough to revert precisely.
-func plantConf(c *Ctx, s confStyle, path, key, value string) error {
+func plantConf(c *Ctx, s kv, path, key, value string) error {
 	saveFile(c, "orig", path)
 	cur := host.ReadString(c.Host, path)
 	if v, ok := s.get(cur, key); ok {
@@ -184,7 +289,7 @@ func plantConf(c *Ctx, s confStyle, path, key, value string) error {
 
 // revertConf undoes plantConf. If nobody else touched the file the original is
 // restored byte for byte; otherwise only our key is put back.
-func revertConf(c *Ctx, s confStyle, path, key string) error {
+func revertConf(c *Ctx, s kv, path, key string) error {
 	orig, ok := c.Stash["orig"]
 	if !ok {
 		return nil
@@ -194,6 +299,9 @@ func revertConf(c *Ctx, s confStyle, path, key string) error {
 		return restoreFile(c, "orig", path)
 	}
 	if had, ok := c.Stash["had"]; ok {
+		if v, present := s.get(cur, key); present && v == had {
+			return nil // already back to the original value
+		}
 		cur = s.set(cur, key, had)
 	} else {
 		cur = s.unset(cur, key)
@@ -286,6 +394,12 @@ func expectText(e string) string {
 }
 
 func expandHome(h host.Host, f *Facts, p string) string {
+	if p == "~" {
+		return host.HomeOf(h, f.You)
+	}
+	if strings.HasPrefix(p, "~") && !strings.ContainsAny(p, `/\`) {
+		return host.HomeOf(h, p[1:])
+	}
 	if strings.HasPrefix(p, "~/") {
 		return host.Join(h, host.HomeOf(h, f.You), strings.ReplaceAll(p[2:], "/", sepOf(h)))
 	}
@@ -326,6 +440,18 @@ func dropCreatedUser(c *Ctx) error {
 		}
 	}
 	return nil
+}
+
+// hostErr reports a failure to read the account database, so that a check
+// answers Unknown instead of mistaking "could not look" for "not there".
+func hostErr(c *Ctx) (check.State, string, bool) {
+	if _, err := c.Host.Users(); err != nil {
+		return check.Unknown, "cannot read accounts: " + err.Error(), true
+	}
+	if _, err := c.Host.Groups(); err != nil {
+		return check.Unknown, "cannot read groups: " + err.Error(), true
+	}
+	return 0, "", false
 }
 
 func ev(format string, a ...any) string { return fmt.Sprintf(format, a...) }

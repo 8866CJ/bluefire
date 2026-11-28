@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bluefire Builder</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1><span>Bluefire</span> Builder</h1>
+  <div class="tools">
+    <select id="examples" title="Start from a ready-made scenario"><option value="">Load example…</option></select>
+    <button id="new">New</button>
+    <button id="import">Import YAML</button>
+    <button id="export" class="primary">Export YAML</button>
+    <input type="file" id="file" accept=".yaml,.yml,text/yaml" hidden>
+  </div>
+</header>
+<div id="status" role="status"></div>
+<div class="layout">
+  <nav id="tabs" aria-label="Sections"></nav>
+  <main id="main"></main>
+  <aside id="problems" aria-label="Problems"></aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

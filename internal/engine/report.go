@@ -21,6 +21,7 @@ type Report struct {
 	Image     string    `json:"image"`
 	Scenario  string    `json:"scenario"`
 	Team      string    `json:"team"`
+	Instance  string    `json:"instance"`
 	Generated time.Time `json:"generated"`
 	Elapsed   int64     `json:"elapsed"`
 	TimeLimit int       `json:"time_limit"` // minutes, 0 = none
@@ -49,12 +50,10 @@ func (e *Engine) port() int {
 
 func (e *Engine) report(awards []Award, tot Totals, now time.Time) *Report {
 	s := e.state
-	r := &Report{Image: e.Bundle.Name, Scenario: e.Bundle.ScenarioID, Team: s.Team, Generated: now, Elapsed: s.Elapsed,
+	r := &Report{Image: e.Bundle.Name, Scenario: e.Bundle.ScenarioID, Team: s.Team, Instance: s.Instance, Generated: now, Elapsed: s.Elapsed,
 		TimeLimit: e.Bundle.Engine.TimeLimit, Seq: s.Seq, Totals: tot, Flags: append([]Flag(nil), s.Flags...),
 		History: append([]Point(nil), s.History...), Port: e.port(), Awards: awards, Events: append([]Event(nil), s.Events...)}
-	if e.last != nil {
-		r.Board = e.last.Board
-	}
+	r.Board = e.board
 	for _, a := range awards {
 		switch {
 		case a.Points > 0 && a.IsGroup:

@@ -81,24 +81,44 @@ func Score(checks []scenario.CheckDef, groups []scenario.Group, descs map[string
 	}
 
 	// Dedupe: one fact scores once. The highest-valued passing check keeps its points.
-	best := map[string]int{}
-	for i := range out {
-		a := &out[i]
-		key := descs[a.ID].Dedupe
-		if a.Penalty || key == "" || a.State != check.Pass || a.Locked {
-			continue
-		}
-		if j, seen := best[key]; seen {
-			if out[j].Group != "" && out[j].Group == a.Group {
-				continue // group members may legitimately share a fact
+	// The same holds for penalties: one mistake is charged once (the largest).
+	for _, penalty := range []bool{false, true} {
+		best := map[string]int{}
+		for i := range out {
+			a := &out[i]
+			active := a.State == check.Pass && !a.Locked
+			if penalty {
+				active = a.State == check.Fail
 			}
-			loser := a
-			if a.Points > out[j].Points {
-				loser, best[key] = &out[j], i
+			if a.Penalty != penalty || !active || a.Deduped {
+				continue
+			}
+			keys := descs[a.ID].Keys()
+			clash := -1
+			for _, k := range keys {
+				if j, seen := best[k]; seen && !(out[j].Group != "" && out[j].Group == a.Group) {
+					clash = j
+					break
+				}
+			}
+			if clash < 0 {
+				for _, k := range keys {
+					if _, seen := best[k]; !seen {
+						best[k] = i
+					}
+				}
+				continue
+			}
+			loser, winner := a, clash
+			if abs(a.Points) > abs(out[clash].Points) {
+				loser, winner = &out[clash], i
 			}
 			loser.Points, loser.Deduped = 0, true
-		} else {
-			best[key] = i
+			for _, k := range append(keys, descs[out[clash].ID].Keys()...) {
+				if j, seen := best[k]; !seen || j == clash || j == i {
+					best[k] = winner
+				}
+			}
 		}
 	}
 
@@ -133,6 +153,13 @@ func Score(checks []scenario.CheckDef, groups []scenario.Group, descs map[string
 		out = append(out, ga)
 	}
 	return out
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func itoa(n int) string {

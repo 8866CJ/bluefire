@@ -1,0 +1,30 @@
+# Windows harness for Bluefire. NOT RUN by the project's own verification:
+# see docs/TESTING.md. You supply a Windows box you are licensed to use
+# (an evaluation box works), for example:
+#   BLUEFIRE_BOX=gusztavvargadr/windows-11 vagrant up
+#   BLUEFIRE_BOX=gusztavvargadr/windows-server-2022-standard vagrant up
+# It copies dist/windows into the guest, marks the guest as a practice VM and
+# runs every Windows check module's lifecycle, then the end-to-end script.
+Vagrant.configure("2") do |config|
+  config.vm.box = ENV.fetch("BLUEFIRE_BOX", "gusztavvargadr/windows-11")
+  config.vm.communicator = "winrm"
+  config.vm.synced_folder "../../../dist/windows", "C:/bluefire-dist"
+  config.vm.synced_folder "../../../scenarios", "C:/bluefire-scenarios"
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = 4096
+    vb.cpus = 2
+  end
+  config.vm.provision "shell", privileged: true, inline: <<-PS
+    New-Item -ItemType File C:\\bluefire-practice-vm -Force | Out-Null
+    New-Item -ItemType Directory C:\\bf -Force | Out-Null
+    Copy-Item C:\\bluefire-dist\\*.exe C:\\bf\\
+    & C:\\bf\\bluefire.exe selftest
+    if ($LASTEXITCODE -ne 0) { throw "selftest failed" }
+    $scn = if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { "windows11-easy.yaml" } else { "winserver2022-medium.yaml" }
+    Copy-Item "C:\\bluefire-scenarios\\$scn" C:\\bf\\scenario.yaml
+    & C:\\bf\\bluefire.exe build C:\\bf\\scenario.yaml --apply --debug-pass coach
+    if ($LASTEXITCODE -ne 0) { throw "build failed" }
+    Start-Sleep 5
+    & C:\\Bluefire\\bluefire-engine.exe once
+  PS
+end

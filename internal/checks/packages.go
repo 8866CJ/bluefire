@@ -37,6 +37,7 @@ func init() {
 type pkgCheck struct {
 	name     string
 	required bool
+	win      bool
 }
 
 func (m *pkgCheck) Describe() Desc {
@@ -45,8 +46,12 @@ func (m *pkgCheck) Describe() Desc {
 			Fix:     "The README lists " + m.name + " as required or authorized. Reinstall it.",
 			Changes: []string{"install package " + m.name + " if missing"}, Dedupe: "package:" + m.name}
 	}
+	fix := "Remove the package: `sudo apt purge " + m.name + "`. It is not on the README's list of authorized software."
+	if m.win {
+		fix = "Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software."
+	}
 	return Desc{Title: "Prohibited software " + m.name + " removed",
-		Fix:     "Remove the package: `sudo apt purge " + m.name + "`. It is not on the README's list of authorized software.",
+		Fix:     fix,
 		Changes: []string{"install package " + m.name}, Dedupe: "package:" + m.name}
 }
 

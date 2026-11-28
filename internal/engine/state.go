@@ -52,19 +52,21 @@ type checkState struct {
 
 // State is everything the engine remembers between ticks.
 type State struct {
-	Started  time.Time              `json:"started"`
-	Elapsed  int64                  `json:"elapsed"` // seconds the image has been running, from monotonic time
-	LastWall time.Time              `json:"last_wall"`
-	LastBoot int64                  `json:"last_boot"` // seconds since boot at the last tick
-	BootID   string                 `json:"boot_id"`
-	Seq      int                    `json:"seq"` // heartbeat counter
-	Team     string                 `json:"team"`
-	Checks   map[string]*checkState `json:"checks"`
-	Events   []Event                `json:"events"`
-	Flags    []Flag                 `json:"flags"`
-	Fines    []Fine                 `json:"fines"`
-	History  []Point                `json:"history"` // score over time, for the timeline
-	MAC      string                 `json:"mac,omitempty"`
+	Started    time.Time              `json:"started"`
+	Elapsed    int64                  `json:"elapsed"` // seconds the image has been running, from monotonic time
+	LastWall   time.Time              `json:"last_wall"`
+	LastBoot   int64                  `json:"last_boot"`   // seconds since boot at the last tick
+	LastActive int64                  `json:"last_active"` // same, not counting suspend
+	BootID     string                 `json:"boot_id"`
+	Seq        int                    `json:"seq"` // heartbeat counter
+	Team       string                 `json:"team"`
+	Instance   string                 `json:"instance"` // random id of this installed image (scoreboard key)
+	Checks     map[string]*checkState `json:"checks"`
+	Events     []Event                `json:"events"`
+	Flags      []Flag                 `json:"flags"`
+	Fines      []Fine                 `json:"fines"`
+	History    []Point                `json:"history"` // score over time, for the timeline
+	MAC        string                 `json:"mac,omitempty"`
 }
 
 // Point is one sample of the score timeline.
@@ -128,9 +130,5 @@ func (s *State) save(path string, key []byte) error {
 	s.MAC = ""
 	b, _ := json.Marshal(s)
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, seal.Seal(key, b), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeAtomic(path, seal.Seal(key, b), 0o600)
 }

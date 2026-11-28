@@ -209,6 +209,9 @@ func (v *semantic) checks(all []entry) {
 		if !t.Penalty {
 			scored++
 		}
+		if t.Penalty && len(c.Requires) > 0 {
+			v.err(c.Line, c.Col, e.path+"/requires", "a penalty check cannot have requires (penalties always apply)")
+		}
 		if c.EarlyPenalty > 0 && len(c.After) == 0 {
 			v.err(c.Line, c.Col, e.path+"/early_penalty", "early_penalty needs an `after` list to be early relative to")
 		}
@@ -222,16 +225,27 @@ func (v *semantic) checks(all []entry) {
 			}
 		}
 		d := t.New(params, &v.r.Facts).Describe()
-		if prev, dup := dedupe[d.Dedupe]; dup {
+		for ki, key := range d.Keys() {
+			prev, dup := dedupe[key]
+			if !dup {
+				dedupe[key] = dd{e, t.Penalty}
+				continue
+			}
+			if prev.e.def == c {
+				continue
+			}
 			sameGroup := c.Group != "" && c.Group == prev.e.def.Group
 			switch {
-			case prev.penalty != t.Penalty:
-				v.err(c.Line, c.Col, e.path, "contradicts check %q (line %d): one scores %s as a fix and the other penalizes it", prev.e.def.ID, prev.e.def.Line, d.Dedupe)
-			case !sameGroup:
-				v.err(c.Line, c.Col, e.path, "scores the same thing as check %q (line %d): both are about %s, so one fix would score twice", prev.e.def.ID, prev.e.def.Line, d.Dedupe)
+			case prev.penalty != t.Penalty && ki == 0:
+				v.err(c.Line, c.Col, e.path, "contradicts check %q (line %d): one scores %s as a fix and the other penalizes it", prev.e.def.ID, prev.e.def.Line, key)
+			case prev.penalty == t.Penalty && !sameGroup:
+				what := "one fix would score twice"
+				if t.Penalty {
+					what = "one mistake would be penalized twice"
+				}
+				v.err(c.Line, c.Col, e.path, "overlaps check %q (line %d): both are about %s, so %s", prev.e.def.ID, prev.e.def.Line, key, what)
 			}
-		} else {
-			dedupe[d.Dedupe] = dd{e, t.Penalty}
+			break
 		}
 	}
 
@@ -245,6 +259,10 @@ func (v *semantic) checks(all []entry) {
 					v.err(c.Line, c.Col, e.path+"/"+kind, "check %q refers to itself", id)
 				case byID[id].def == nil:
 					v.err(c.Line, c.Col, e.path+"/"+kind, "unknown check id %q", id)
+				default:
+					if rt := check.Lookup(byID[id].def.Type); rt != nil && rt.Penalty {
+						v.err(c.Line, c.Col, e.path+"/"+kind, "%q is a penalty check; only scored checks can be listed under %s", id, kind)
+					}
 				}
 			}
 		}
@@ -308,7 +326,9 @@ func (r *Resolved) addAutoPenalties() {
 	for i := range r.Checks {
 		ids[r.Checks[i].ID] = true
 		if m, _ := Module(&r.Checks[i], &r.Facts); m != nil {
-			have[m.Describe().Dedupe] = true
+			for _, key := range m.Describe().Keys() {
+				have[key] = true
+			}
 		}
 	}
 	add := func(typ, param, value string) {
@@ -319,9 +339,16 @@ func (r *Resolved) addAutoPenalties() {
 		c := CheckDef{ID: "auto-" + strings.ReplaceAll(typ, ".", "-") + "-" + idClean.ReplaceAllString(strings.ToLower(value), "-"),
 			Type: typ, Points: -pts, Params: map[string]any{param: value}, Auto: true}
 		m, _ := Module(&c, &r.Facts)
-		if key := m.Describe().Dedupe; have[key] || ids[c.ID] {
+		keys := m.Describe().Keys()
+		for _, key := range keys {
+			if have[key] {
+				return
+			}
+		}
+		if ids[c.ID] {
 			return
-		} else {
+		}
+		for _, key := range keys {
 			have[key] = true
 		}
 		ids[c.ID] = true
@@ -338,7 +365,11 @@ func (r *Resolved) addAutoPenalties() {
 		add("service.required", "service", s)
 	}
 	for _, p := range append(append([]string{}, sc.Software.Required...), sc.Software.AuthorizedTools...) {
-		add("package.required", "package", p)
+		if r.Facts.OS == "windows" {
+			add("program.required", "name", p)
+		} else {
+			add("package.required", "package", p)
+		}
 	}
 }
 

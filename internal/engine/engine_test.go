@@ -67,14 +67,16 @@ func (m keepMod) Check(c *check.Ctx) (check.State, string) {
 }
 
 type testClock struct {
-	wall time.Time
-	boot time.Duration
-	id   string
+	wall  time.Time
+	boot  time.Duration
+	slept time.Duration // total time spent suspended
+	id    string
 }
 
 func (c *testClock) Wall() time.Time          { return c.wall }
 func (c *testClock) SinceBoot() time.Duration { return c.boot }
 func (c *testClock) BootID() string           { return c.id }
+func (c *testClock) Active() time.Duration    { return c.boot - c.slept }
 func (c *testClock) step(d time.Duration)     { c.wall, c.boot = c.wall.Add(d), c.boot+d }
 
 func flag(id string, pts int, mod ...func(*scenario.CheckDef)) scenario.CheckDef {
@@ -256,6 +258,42 @@ func TestTamperDetection(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.Paths.Dir, "ScoreReport.html")); err != nil {
 		t.Error("report file not written")
+	}
+}
+
+func TestStateDeletionAndSuspend(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{flag("a", 5)}}
+	b.Engine.StopPenalty = 4
+	e, h, clk := newEngine(t, b)
+	e.Tick()
+	inst := e.Last().Instance
+	// Laptop lid closed for an hour: boot-relative time advances, running time does not.
+	clk.wall, clk.boot, clk.slept = clk.wall.Add(time.Hour), clk.boot+time.Hour, time.Hour-time.Minute
+	r := e.Tick()
+	if flags(r) != "" || r.Penalties != 0 || r.Elapsed != 60 {
+		t.Fatalf("suspend was treated as tampering: flags=%q %+v elapsed=%d", flags(r), r.Totals, r.Elapsed)
+	}
+	// Deleting the state file to shed fines or flags is itself flagged, and the image keeps its identity.
+	os.Remove(e.Paths.State)
+	e2 := New(e.Paths, b, e.secret, h, clk)
+	clk.step(time.Minute)
+	r = e2.Tick()
+	if !strings.Contains(flags(r), "state-tamper") || r.Instance != inst {
+		t.Fatalf("deleted state: flags=%q instance %s vs %s", flags(r), r.Instance, inst)
+	}
+}
+
+func TestOneActionNeverPaysTwice(t *testing.T) {
+	// two scored checks and two penalties that share a secondary identity
+	also := func(id string, pts int, typ string) scenario.CheckDef {
+		return scenario.CheckDef{ID: id, Type: typ, Points: pts, Params: map[string]any{"name": id, "key": "shared"}}
+	}
+	b := &seal.Bundle{Checks: []scenario.CheckDef{also("s1", 4, "test.flag"), also("s2", 6, "test.flag")}}
+	e, h, clk := newEngine(t, b)
+	set(h, "s1", "s2")
+	clk.step(time.Minute)
+	if r := e.Tick(); r.Points != 6 || r.Found != 1 {
+		t.Fatalf("%+v", r.Totals)
 	}
 }
 

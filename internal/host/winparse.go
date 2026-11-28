@@ -1,0 +1,105 @@
+package host
+
+import (
+	"encoding/csv"
+	"strings"
+	"unicode/utf16"
+)
+
+// Parsers for the output of Windows tools. They live in an untagged file so
+// they are unit-tested on every platform.
+
+// DecodeUTF16 turns the UTF-16LE (with or without BOM) that secedit writes
+// into a Go string; other input is returned unchanged.
+func DecodeUTF16(b []byte) string {
+	if len(b) >= 2 && b[0] == 0xff && b[1] == 0xfe {
+		b = b[2:]
+	} else if len(b) < 2 || b[1] != 0 {
+		return string(b)
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
+	}
+	return string(utf16.Decode(u))
+}
+
+// ParseSecedit reads "key = value" pairs from a secedit /export file.
+func ParseSecedit(text string) map[string]string {
+	out := map[string]string{}
+	for _, l := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		if k, v, ok := strings.Cut(l, "="); ok && !strings.HasPrefix(strings.TrimSpace(l), "[") {
+			out[strings.ToLower(strings.TrimSpace(k))] = strings.Trim(strings.TrimSpace(v), `"`)
+		}
+	}
+	return out
+}
+
+// ParseAuditpol reads `auditpol /get /category:* /r` CSV into
+// subcategory → inclusion setting ("Success and Failure", "No Auditing", …).
+func ParseAuditpol(text string) map[string]string {
+	out := map[string]string{}
+	r := csv.NewReader(strings.NewReader(strings.ReplaceAll(text, "\r", "")))
+	r.FieldsPerRecord = -1
+	rows, _ := r.ReadAll()
+	sub, inc := 2, 4
+	for i, row := range rows {
+		if i == 0 {
+			for j, h := range row {
+				switch strings.ToLower(strings.TrimSpace(h)) {
+				case "subcategory":
+					sub = j
+				case "inclusion setting":
+					inc = j
+				}
+			}
+			continue
+		}
+		if len(row) > inc && len(row) > sub {
+			out[strings.ToLower(strings.TrimSpace(row[sub]))] = strings.TrimSpace(row[inc])
+		}
+	}
+	return out
+}
+
+// AuditFlags converts an inclusion setting into auditpol /set switches.
+func AuditFlags(setting string) (success, failure string) {
+	s := strings.ToLower(setting)
+	success, failure = "disable", "disable"
+	if strings.Contains(s, "success") {
+		success = "enable"
+	}
+	if strings.Contains(s, "failure") {
+		failure = "enable"
+	}
+	return
+}
+
+// StripDomain turns "PC\name" or "BUILTIN\Administrators" into the bare name.
+func StripDomain(s string) string {
+	if i := strings.LastIndexAny(s, `\/`); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+// IcaclsGrantsEveryone reports whether icacls output gives Everyone (or
+// Authenticated Users / Users, when broad is set) write-level access.
+func IcaclsGrantsEveryone(out string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		i := strings.Index(l, "Everyone:")
+		if i < 0 {
+			continue
+		}
+		rights := l[i+len("Everyone:"):]
+		if strings.Contains(rights, "(DENY)") {
+			continue
+		}
+		for _, r := range []string{"(F)", "(M)", "(W)", "(D)", "(WD)", "(GA)", "(GW)"} {
+			if strings.Contains(rights, r) {
+				return true
+			}
+		}
+	}
+	return false
+}

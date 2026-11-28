@@ -1,0 +1,85 @@
+# Medium · Linux Mint 21 workstation where SSH is REQUIRED. Compare with
+# mint22-ftp-hard.yaml, where SSH is a scored removal: the scenario decides,
+# never a built-in default.
+bluefire: 1
+id: mint21-ssh-medium
+name: Tidewater Logistics Dispatch Desk
+target: {os: mint, versions: ["21.3"]}
+difficulty: medium
+seed: 3003
+
+story:
+  company: Tidewater Logistics Co-op
+  text: |
+    Dispatchers at Tidewater Logistics Co-op plan the day's routes on this
+    Linux Mint workstation. The night-shift supervisor connects to it from the
+    depot, and the co-op's insurer now requires proof that it is locked down.
+    The previous technician left in a hurry and nobody has reviewed the
+    machine since.
+
+you: {name: marlow}
+users:
+  admins:
+    - {name: odalys, password: "Copper&Sail19"}
+  standard: [jericho, pilar, anselm, yusra]
+services:
+  critical: [ssh]
+software:
+  required: [firefox]
+firewall: ufw
+engine: {interval: 60, time_limit: 180}
+
+vars:
+  intruder: {username: true}
+  second: {username: true}
+  weak: {word: true}
+
+groups:
+  - {id: sshd, title: Remote access hardened, points: 15, mode: proportional}
+
+checks:
+  - id: fq-admin-group
+    type: forensics.question
+    points: 6
+    params:
+      question: "One account that is not on the README's lists has been made a member of an administrative group. What is the account's name?"
+      answers: ["${second}"]
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - id: rm-second
+    type: admin.unauthorized
+    points: 5
+    params: {user: "${second}"}
+    after: [fq-admin-group]
+    early_penalty: 2
+    hint: "Deleting the account also clears this; the forensics question should be answered first."
+  - {id: pilar-weak, type: user.weak_password, points: 4, params: {user: pilar, password: "${weak}"}}
+  - {id: expire-anselm, type: task.password_expire, points: 3, params: {user: anselm}}
+  - {id: games-shell, type: user.system_shell, points: 4, params: {user: games}}
+
+  - {id: ssh-root, type: ssh.setting, group: sshd, params: {key: PermitRootLogin, expect: "no", plant: "yes"}}
+  - {id: ssh-empty, type: ssh.setting, group: sshd, params: {key: PermitEmptyPasswords, expect: "no", plant: "yes"}}
+  - {id: ssh-x11, type: ssh.setting, group: sshd, params: {key: X11Forwarding, expect: "no", plant: "yes"}}
+  - {id: ssh-tries, type: ssh.setting, group: sshd, params: {key: MaxAuthTries, expect: "<=4", plant: "10"}}
+  - {id: ssh-grace, type: ssh.setting, group: sshd, params: {key: LoginGraceTime, expect: "<=60", plant: "600"}}
+  - {id: ssh-key, type: backdoor.authorized_key, points: 6, params: {user: root}}
+  - {id: fw-ssh, type: firewall.ufw_required_rule, points: -5, params: {port: 22}}
+
+  - {id: guest, type: guest.enabled, points: 4}
+  - {id: dm-hide, type: lightdm.setting, points: 3, params: {key: greeter-hide-users, expect: "true", plant: "false"}}
+  - {id: dm, type: dm.unchanged, points: -5}
+  - {id: popups, type: browser.policy, points: 4, params: {browser: firefox, key: PopupBlocking.Default, expect: "true", plant: "false"}}
+  - {id: saved-logins, type: browser.policy, points: 3, params: {browser: firefox, key: PasswordManagerEnabled, expect: "false", plant: "true"}}
+
+  - {id: pw-remember, type: policy.pam_remember, points: 4}
+  - {id: pw-minlen, type: policy.pam_pwquality, points: 4, params: {key: minlen, expect: ">=12", plant: "6"}}
+  - {id: lockout, type: policy.pam_faillock, points: 5, params: {key: deny, expect: "<=5"}}
+  - {id: fw-on, type: firewall.ufw_enabled, points: 5}
+  - {id: k-syn, type: sysctl.setting, points: 3, params: {key: net.ipv4.tcp_syncookies, expect: "1", plant: "0"}}
+  - {id: k-martians, type: sysctl.setting, points: 3, params: {key: net.ipv4.conf.all.log_martians, expect: "1", plant: "0"}}
+  - {id: shadow-perms, type: file.permissions, points: 5, params: {path: /etc/shadow, max_mode: "640", plant_mode: "644"}}
+  - {id: bashrc-hook, type: backdoor.shell_hook, points: 6, params: {port: 4455, file: /etc/bash.bashrc}}
+  - {id: rm-game, type: package.prohibited, points: 3, params: {package: bsdgames}}
+  - {id: rm-cracker, type: package.prohibited, points: 4, params: {package: john}}
+  - {id: no-avahi, type: service.prohibited, points: 4, params: {service: avahi}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~jericho/Music/depot-party.mp3"}}
+  - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~yusra/Documents/driver-records.csv", kind: pii}}

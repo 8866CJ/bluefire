@@ -9,7 +9,7 @@ import (
 // svcDef maps a friendly service name from a scenario to units and a package.
 type svcDef struct {
 	units []string // candidates; the first that exists is used
-	pkg   string
+	pkg   string   // one or more packages, space separated; the first is the one that defines "installed"
 }
 
 var linuxServices = map[string]svcDef{
@@ -24,8 +24,8 @@ var linuxServices = map[string]svcDef{
 	"mariadb":    {[]string{"mariadb"}, "mariadb-server"},
 	"postgresql": {[]string{"postgresql"}, "postgresql"},
 	"x2goserver": {[]string{"x2goserver"}, "x2goserver"},
-	"telnet":     {[]string{"inetd", "openbsd-inetd", "inetutils-inetd"}, "telnetd"},
-	"rsh":        {[]string{"inetd", "openbsd-inetd", "inetutils-inetd"}, "rsh-server"},
+	"telnet":     {[]string{"inetd", "openbsd-inetd", "inetutils-inetd"}, "telnetd openbsd-inetd"},
+	"rsh":        {[]string{"inetd", "openbsd-inetd", "inetutils-inetd"}, "rsh-server openbsd-inetd"},
 	"nfs":        {[]string{"nfs-server", "nfs-kernel-server"}, "nfs-kernel-server"},
 	"snmp":       {[]string{"snmpd"}, "snmpd"},
 	"cups":       {[]string{"cups"}, "cups"},

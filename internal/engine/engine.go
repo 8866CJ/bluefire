@@ -1,6 +1,9 @@
 package engine
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +26,7 @@ type Paths struct {
 	Bundle string
 	ID     string
 	State  string
+	Anchor string // small sealed file next to the engine: proves a state file once existed
 	Report string // ScoreReport.html
 }
 
@@ -36,13 +40,14 @@ func DefaultPaths(goos string) Paths {
 
 func PathsIn(dir, data, exe string) Paths {
 	return Paths{Dir: dir, Data: data, Engine: filepath.Join(dir, exe), Bundle: filepath.Join(dir, "image.dat"),
-		ID: filepath.Join(data, "id"), State: filepath.Join(data, "state.dat"), Report: filepath.Join(dir, "ScoreReport.html")}
+		ID: filepath.Join(data, "id"), State: filepath.Join(data, "state.dat"), Anchor: filepath.Join(dir, "image.idx"), Report: filepath.Join(dir, "ScoreReport.html")}
 }
 
 // Clock abstracts time so tamper detection can be tested.
 type Clock interface {
 	Wall() time.Time
 	SinceBoot() time.Duration // monotonic, includes suspend
+	Active() time.Duration    // monotonic, excludes suspend (time the machine was really running)
 	BootID() string
 }
 
@@ -55,6 +60,7 @@ type Engine struct {
 	Publish func(r *Report)                     // nil = no scoreboard
 
 	mu     sync.Mutex
+	board  string // scoreboard status line
 	secret []byte
 	state  *State
 	descs  map[string]check.Desc
@@ -92,8 +98,22 @@ func New(p Paths, b *seal.Bundle, secret []byte, h host.Host, c Clock) *Engine {
 	}
 	var tampered bool
 	e.state, tampered = loadState(p.State, seal.MACKey(secret, "state"))
+	// The anchor records that this image has scored before and which instance
+	// it is. A state file that fails to authenticate, or that has vanished
+	// while the anchor says it existed, was tampered with.
+	var anchor struct{ Instance string }
+	if b, err := os.ReadFile(p.Anchor); err == nil {
+		if j, err := seal.Open(seal.MACKey(secret, "anchor"), b); err == nil && json.Unmarshal(j, &anchor) == nil && anchor.Instance != "" {
+			if e.state.Seq == 0 && !tampered {
+				tampered = true
+			}
+			if e.state.Instance == "" {
+				e.state.Instance = anchor.Instance
+			}
+		}
+	}
 	if tampered {
-		e.state.flag("state-tamper", "the saved score state failed its integrity check and was reset; scores were recomputed from the live system", c.Wall())
+		e.state.flag("state-tamper", "the saved score state was deleted or failed its integrity check and was reset; fines, flags and running time before the reset are lost, scores were recomputed from the live system", c.Wall())
 	}
 	return e
 }
@@ -168,7 +188,7 @@ func (e *Engine) Tick() *Report {
 			s.Checks[a.ID] = cs
 		}
 		// Ordering hint: passing this before its `after` checks were ever passed costs a one-time fine.
-		if d := defs[a.ID]; d != nil && a.State == check.Pass && !cs.EverPassed && d.EarlyPenalty > 0 {
+		if d := defs[a.ID]; d != nil && a.State == check.Pass && !a.Locked && !a.Deduped && !cs.EverPassed && d.EarlyPenalty > 0 {
 			for _, dep := range d.After {
 				if ds := s.Checks[dep]; ds == nil || (!ds.EverPassed && res[dep].State != check.Pass) {
 					detail := fmt.Sprintf("%s was done before %q was answered", a.Title, dep)
@@ -204,7 +224,7 @@ func (e *Engine) Tick() *Report {
 		cs.Awarded = a.Points
 		if !a.IsGroup {
 			cs.Last, cs.Evidence = a.State, a.Evidence
-			cs.EverPassed = cs.EverPassed || a.State == check.Pass
+			cs.EverPassed = cs.EverPassed || (a.State == check.Pass && !a.Locked)
 		}
 	}
 
@@ -212,6 +232,15 @@ func (e *Engine) Tick() *Report {
 	s.Seq++
 	if s.Started.IsZero() {
 		s.Started = now
+	}
+	if s.Instance == "" {
+		b := make([]byte, 8)
+		rand.Read(b)
+		s.Instance = hex.EncodeToString(b)
+	}
+	if _, err := os.Stat(e.Paths.Anchor); err != nil {
+		j, _ := json.Marshal(map[string]string{"Instance": s.Instance})
+		writeAtomic(e.Paths.Anchor, seal.Seal(seal.MACKey(e.secret, "anchor"), j), 0o600)
 	}
 	tot := Summarize(awards, s.Fines)
 	if n := len(s.History); n == 0 || s.History[n-1].Score != tot.Points+tot.Penalties || s.Elapsed-s.History[n-1].Elapsed >= 300 {
@@ -225,7 +254,7 @@ func (e *Engine) Tick() *Report {
 	}
 	r := e.report(awards, tot, now)
 	e.last = r
-	if err := os.WriteFile(e.Paths.Report, []byte(r.HTML(false)), 0o644); err != nil {
+	if err := writeAtomic(e.Paths.Report, []byte(r.HTML(false)), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, "bluefire-engine: writing report:", err)
 	}
 	if e.Notify != nil {
@@ -244,8 +273,9 @@ func (e *Engine) Tick() *Report {
 func (e *Engine) timeChecks(now time.Time) {
 	s := e.state
 	boot := int64(e.Clock.SinceBoot() / time.Second)
+	active := int64(e.Clock.Active() / time.Second)
 	bootID := e.Clock.BootID()
-	defer func() { s.LastWall, s.LastBoot, s.BootID = now, boot, bootID }()
+	defer func() { s.LastWall, s.LastBoot, s.LastActive, s.BootID = now, boot, active, bootID }()
 	if s.LastWall.IsZero() {
 		return
 	}
@@ -253,10 +283,15 @@ func (e *Engine) timeChecks(now time.Time) {
 	key := seal.MACKey(e.secret, "state")
 	if bootID == s.BootID && boot >= s.LastBoot {
 		dMono := boot - s.LastBoot
-		s.Elapsed += dMono
+		// Time the machine spent suspended is neither image time nor an engine stop.
+		dRun := dMono
+		if d := active - s.LastActive; d >= 0 && d < dMono {
+			dRun = d
+		}
+		s.Elapsed += dRun
 		limit := int64(3*e.interval()/time.Second) + 30
-		if dMono > limit {
-			detail := fmt.Sprintf("no scoring pass ran for %s while the system was up", time.Duration(dMono)*time.Second)
+		if dRun > limit {
+			detail := fmt.Sprintf("no scoring pass ran for %s while the system was up", time.Duration(dRun)*time.Second)
 			s.flag("engine-stopped", detail, now)
 			if p := e.Bundle.Engine.StopPenalty; p > 0 {
 				s.Fines = append(s.Fines, Fine{"engine-stopped", "", p, detail, now})
@@ -289,6 +324,26 @@ func (e *Engine) integrity(now time.Time) {
 	}
 }
 
+// writeAtomic replaces a file without ever exposing a half-written version.
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	f.Close()
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	os.Chmod(tmp, mode)
+	return os.Rename(tmp, path)
+}
+
 // SetTeam records the team identifier shown on the report and scoreboard.
 func (e *Engine) SetTeam(team string) {
 	e.mu.Lock()
@@ -306,6 +361,26 @@ func (e *Engine) Last() *Report {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.last
+}
+
+// SetBoard records the scoreboard connection status shown on the next report.
+func (e *Engine) SetBoard(status string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.board = status
+}
+
+// AddFlag records a tamper flag raised from outside a tick (the scoreboard).
+func (e *Engine) AddFlag(kind, detail string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, f := range e.state.Flags {
+		if f.Kind == kind {
+			return
+		}
+	}
+	e.state.flag(kind, detail, e.Clock.Wall())
+	e.state.save(e.Paths.State, seal.MACKey(e.secret, "state"))
 }
 
 // Secret exposes the image secret to sibling packages (scoreboard signing).

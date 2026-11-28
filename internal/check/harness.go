@@ -18,6 +18,10 @@ func Lifecycle(t *Type, fx Fixture, h host.Host, snapshot func() string) (err er
 	facts := fx.Facts
 	if facts == nil {
 		facts = DefaultFacts(h.OS())
+	} else if facts.OS == "" {
+		c := *facts
+		c.OS, c.BindAddr = h.OS(), "127.0.0.1"
+		facts = &c
 	}
 	if fx.Setup != nil {
 		if err := fx.Setup(h); err != nil {
@@ -48,6 +52,20 @@ func Lifecycle(t *Type, fx Fixture, h host.Host, snapshot func() string) (err er
 			}
 		}
 	}()
+	if snapshot != nil {
+		// First, the plain undo: Inject then Revert with nothing in between must
+		// leave the machine exactly as it was.
+		pre := &Ctx{Host: h, Stash: map[string]string{}, Rand: rng.New(1).Stream("fixture/" + t.Name + "/" + fx.Name)}
+		if err := m.Inject(pre); err != nil {
+			return fmt.Errorf("inject: %w", err)
+		}
+		if err := m.Revert(pre); err != nil {
+			return fmt.Errorf("revert straight after inject: %w", err)
+		}
+		if after := snapshot(); after != before {
+			return fmt.Errorf("revert straight after inject did not restore the host:\n%s", diff(before, after))
+		}
+	}
 	if err := m.Inject(c); err != nil {
 		return fmt.Errorf("inject: %w", err)
 	}
@@ -93,7 +111,7 @@ func Lifecycle(t *Type, fx Fixture, h host.Host, snapshot func() string) (err er
 	if err := m.Revert(c); err != nil {
 		return fmt.Errorf("second revert: %w", err)
 	}
-	if snapshot != nil {
+	if snapshot != nil && !fx.KeepsFix {
 		if after := snapshot(); after != before {
 			return fmt.Errorf("revert did not restore the host:\n%s", diff(before, after))
 		}

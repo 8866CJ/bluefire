@@ -1,5 +1,6 @@
 # Everything builds offline from the vendored modules.
 GO      ?= go
+FUZZTIME ?= 60s
 FLAGS   := -mod=vendor -trimpath -ldflags "-s -w"
 export CGO_ENABLED := 0
 
@@ -28,7 +29,7 @@ test: vet
 	$(GO) test -mod=vendor ./...
 
 fuzz:
-	$(GO) test -mod=vendor ./internal/scenario -run '^$$' -fuzz FuzzLoad -fuzztime 60s
+	$(GO) test -mod=vendor ./internal/scenario -run '^$$' -fuzz FuzzLoad -fuzztime $(FUZZTIME)
 
 clean:
 	rm -rf dist

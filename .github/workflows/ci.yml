@@ -1,0 +1,65 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vendored modules are complete (the build must work offline)
+        run: go mod verify && GOFLAGS=-mod=vendor GOPROXY=off go build ./...
+      - name: Format
+        run: test -z "$(gofmt -l cmd internal scenarios)"
+      - name: Vet, unit, golden and end-to-end tests
+        run: make test
+      - name: Generated files are current
+        run: make docs && git diff --exit-code schema docs/CHECKS.md
+      - name: Fuzz the scenario loader briefly
+        run: make fuzz FUZZTIME=30s
+      - name: Cross-compile
+        run: make build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bluefire
+          path: dist/
+
+  # Real systems: every check module's lifecycle plus an end-to-end
+  # build → score 0 → fix script → full marks → penalty run, per target.
+  linux-targets:
+    runs-on: ubuntu-latest
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {base: "ubuntu:22.04", scenario: ubuntu2204-easy, crit: ssh}
+          - {base: "ubuntu:24.04", scenario: ubuntu2404-medium, crit: apache2}
+          - {base: "debian:12", scenario: debian12-hard, crit: smbd}
+          - {base: "debian:13", scenario: debian12-hard, crit: smbd}
+          - {base: "linuxmintd/mint21.3-amd64", scenario: mint21-ssh-medium, crit: ssh}
+          - {base: "linuxmintd/mint22-amd64", scenario: mint22-ftp-hard, crit: vsftpd}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make linux && mkdir -p bin && cp dist/linux/* bin/
+      - run: CRIT=${{ matrix.crit }} test/docker/run.sh "${{ matrix.base }}" scenarios/${{ matrix.scenario }}.yaml test/fix/${{ matrix.scenario }}.sh
+
+  # Windows: registry, service and policy code against a real Windows host.
+  # (The runner is a disposable VM; the marker file says so.)
+  windows:
+    runs-on: windows-2022
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -mod=vendor -o bin/ ./cmd/...
+      - run: New-Item -ItemType File C:\bluefire-practice-vm -Force
+      - run: bin\bluefire.exe selftest

@@ -22,5 +22,22 @@ func NewFakeWindows(server bool) *Fake {
 	for n, st := range map[string]string{"TermService": Manual, "RemoteRegistry": Disabled, "LanmanServer": Auto, "Spooler": Auto, "WinDefend": Auto, "mpssvc": Auto, "wuauserv": Manual, "EventLog": Auto, "W3SVC": Auto, "FTPSVC": Auto, "SNMP": Auto, "TlntSvr": Disabled, "upnphost": Manual, "SSDPSRV": Manual, "WinRM": Manual} {
 		f.AddService(n, st, st == Auto)
 	}
+	for k, v := range map[string]string{"MinimumPasswordAge": "0", "MaximumPasswordAge": "42", "MinimumPasswordLength": "0", "PasswordComplexity": "0",
+		"PasswordHistorySize": "0", "LockoutBadCount": "0", "ResetLockoutCount": "30", "LockoutDuration": "30", "ClearTextPassword": "0"} {
+		f.PolicySet("secpol", k, v)
+	}
+	for _, k := range []string{"Logon", "Logoff", "Account Lockout", "User Account Management", "Security Group Management", "Audit Policy Change", "Process Creation", "Credential Validation", "Sensitive Privilege Use"} {
+		f.PolicySet("auditpol", k, "No Auditing")
+	}
+	f.PolicySet("defender", "pref:DisableRealtimeMonitoring", "False")
+	f.PolicySet("defender", "pref:MAPSReporting", "2")
+	f.PolicySet("defender", "status:IsTamperProtected", "False")
+	f.PolicySet("iis", "directoryBrowse", "false")
+	f.PolicySet("iis", "ftpAnonymous", "false")
+	f.pkgs["mozilla firefox"] = "1.0"
+	ok := func(*Fake, []string) (string, int) { return "", 0 }
+	for _, c := range []string{"sc.exe", "msg.exe", "wevtutil.exe"} {
+		f.Cmds[c] = ok
+	}
 	return f
 }

@@ -27,6 +27,7 @@ type Desc struct {
 	Fix     string   // how a competitor fixes (or avoids) it
 	Changes []string // what Inject does, for the dry-run plan
 	Dedupe  string   // identity of the scored fact; two checks with one key never both score
+	Also    []string // further identities the same competitor action would satisfy (a service's package)
 	Task    string   // explicit README task ("Create a group called …"), if any
 	Prose   string   // sentence woven into the README story, if any
 	Inert   string   // set for planted malware stand-ins: why it is harmless
@@ -34,6 +35,14 @@ type Desc struct {
 	// and is empty once the parameters have been sealed.
 	Question string
 	Answers  []string
+}
+
+// Keys returns every identity of the scored fact.
+func (d Desc) Keys() []string {
+	if d.Dedupe == "" {
+		return d.Also
+	}
+	return append([]string{d.Dedupe}, d.Also...)
 }
 
 // Ctx is passed to Inject, Check and Revert.
@@ -187,6 +196,9 @@ type Fixture struct {
 	Restore func(h host.Host) error
 	// FakeOnly marks fixtures whose Fix needs something a throwaway real host cannot offer.
 	FakeOnly bool
+	// KeepsFix marks fixtures where the competitor's fix is a lasting change that
+	// Revert has no business undoing, so the before/after comparison is skipped.
+	KeepsFix bool
 }
 
 // Type is a registered kind of check.

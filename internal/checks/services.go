@@ -2,6 +2,7 @@ package checks
 
 import (
 	"strconv"
+	"strings"
 
 	"bluefire/internal/check"
 	"bluefire/internal/host"
@@ -69,11 +70,20 @@ func (m *svcCheck) Describe() Desc {
 	if m.required {
 		return Desc{Title: "Critical service " + m.name + " is stopped, disabled or removed",
 			Fix:     "The README names " + m.name + " as a critical service: keep it installed, enabled and running.",
-			Changes: ch, Dedupe: "service:" + canonSvc(m.name)}
+			Changes: ch, Dedupe: "service:" + canonSvc(m.name), Also: m.pkgKeys()}
 	}
 	return Desc{Title: "Service " + m.name + " stopped and disabled (or removed)",
 		Fix:     "The README does not list " + m.name + " as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; Windows: set Startup type to Disabled and stop it).",
-		Changes: ch, Dedupe: "service:" + canonSvc(m.name)}
+		Changes: ch, Dedupe: "service:" + canonSvc(m.name), Also: m.pkgKeys()}
+}
+
+// pkgKeys: removing the package also satisfies (or breaks) the service check.
+func (m *svcCheck) pkgKeys() []string {
+	var out []string
+	for _, p := range strings.Fields(m.def.pkg) {
+		out = append(out, "package:"+p)
+	}
+	return out
 }
 
 func (m *svcCheck) Inject(c *Ctx) error {
@@ -83,10 +93,14 @@ func (m *svcCheck) Inject(c *Ctx) error {
 		if m.def.pkg == "" {
 			return ev2("service %s does not exist on this machine and no package is known for it", m.name)
 		}
-		if ok, _, _ := h.Package(m.def.pkg); !ok {
-			c.Stash["installed"] = m.def.pkg
+		var added []string
+		for _, p := range strings.Fields(m.def.pkg) {
+			if ok, _, _ := h.Package(p); !ok {
+				added = append(added, p)
+			}
 		}
-		if err := h.PkgInstall(m.def.pkg); err != nil {
+		c.Stash["installed"] = strings.Join(added, " ")
+		if err := h.PkgInstall(strings.Fields(m.def.pkg)...); err != nil {
 			return err
 		}
 		if unit, s = findSvc(h, m.def); !s.Exists {
@@ -111,13 +125,19 @@ func (m *svcCheck) Check(c *Ctx) (check.State, string) {
 	if !s.Exists || (!s.Active && s.Startup != host.Auto) {
 		return check.Pass, desc
 	}
+	// A shared super-server (inetd) may stay; removing the service's own package is a fix.
+	if pk := strings.Fields(m.def.pkg); len(pk) > 1 {
+		if ok, _, err := c.Host.Package(pk[0]); err == nil && !ok {
+			return check.Pass, desc + "; package " + pk[0] + " is not installed"
+		}
+	}
 	return check.Fail, desc
 }
 
 func (m *svcCheck) Revert(c *Ctx) error {
 	h := c.Host
 	if p := c.Stash["installed"]; p != "" {
-		return h.PkgRemove(p)
+		return h.PkgRemove(strings.Fields(p)...)
 	}
 	unit := c.Stash["unit"]
 	if unit == "" {
