@@ -48,7 +48,8 @@ function Expect($what, $want) {
   Write-Host "ok: $what = $got"
 }
 Expect 'clean image' 0
-$leak = Get-ChildItem C:\Bluefire, C:\ProgramData\Bluefire -Recurse -File | Select-String -SimpleMatch 'user.unauthorized', 'win.secpol' -List
+# the engine program itself lists every check type it supports (the same on all images); scan the data files
+$leak = Get-ChildItem C:\Bluefire, C:\ProgramData\Bluefire -Recurse -File -Exclude *.exe | Select-String -SimpleMatch 'user.unauthorized', 'win.secpol' -List
 if ($leak) { throw "plaintext check definitions on the image: $($leak.Path)" }
 Write-Host "ok: no plaintext check definitions on the image"
 
