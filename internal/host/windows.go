@@ -390,14 +390,25 @@ func (w *Windows) ServiceSet(name, startup string, active *bool) error {
 			}
 		}
 		if !*active && st.State != svc.Stopped {
-			if _, err := s.Control(svc.Stop); err != nil {
-				return err
-			}
-			for i := 0; i < 40; i++ {
+			// A service that is still starting or stopping refuses a stop request;
+			// wait for it to settle and try again.
+			var err error
+			for i := 0; i < 60; i++ {
 				if st, _ = s.Query(); st.State == svc.Stopped {
+					err = nil
 					break
 				}
+				if st.State == svc.Running || st.State == svc.Paused {
+					_, err = s.Control(svc.Stop)
+					if errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+						err = nil
+						break
+					}
+				}
 				time.Sleep(250 * time.Millisecond)
+			}
+			if st, _ = s.Query(); st.State != svc.Stopped && err != nil {
+				return err
 			}
 		}
 	}
