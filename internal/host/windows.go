@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -383,7 +384,8 @@ func (w *Windows) ServiceSet(name, startup string, active *bool) error {
 	if active != nil {
 		st, _ := s.Query()
 		if *active && st.State != svc.Running {
-			if err := s.Start(); err != nil {
+			// 1056: already running (trigger-started or still starting) is fine
+			if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 				return err
 			}
 		}
@@ -510,8 +512,12 @@ func (w *Windows) PkgRemove(names ...string) error {
 					return err
 				}
 			} else if p.UninstallString != "" {
-				if err := w.must("cmd.exe", "/c", p.UninstallString+" /S /quiet /norestart"); err != nil {
-					return err
+				// The uninstall string is a ready-made command line with its own
+				// quotes; hand it to cmd.exe verbatim instead of re-quoting it.
+				cmd := exec.Command("cmd.exe")
+				cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /s /c "` + p.UninstallString + ` /S"`}
+				if out, err := cmd.CombinedOutput(); err != nil {
+					return fmt.Errorf("uninstalling %s: %v: %s", p.DisplayName, err, strings.TrimSpace(string(out)))
 				}
 			}
 		}

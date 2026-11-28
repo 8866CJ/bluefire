@@ -364,8 +364,13 @@ func init() {
 		Summary: "A required program must stay installed; penalty if it is removed.",
 		Params:  []check.Param{str("name", "Display name or feature:Name.", true)},
 		New:     func(p P, f *Facts) check.Module { return &pkgCheck{name: p.Str("name"), required: true, win: true} },
-		Fixtures: []check.Fixture{{Name: "firefox", Params: P{"name": "Mozilla Firefox"}, Break: func(h host.Host) error { return h.PkgRemove("Mozilla Firefox") },
-			Restore: func(h host.Host) error { return h.PkgInstall("Mozilla Firefox") }}},
+		Fixtures: []check.Fixture{
+			// a real machine cannot reinstall a program without an installer cache, so the
+			// program fixture stays on the fake host and a Windows feature covers real hosts
+			{Name: "firefox", FakeOnly: true, Params: P{"name": "Mozilla Firefox"}, Break: func(h host.Host) error { return h.PkgRemove("Mozilla Firefox") },
+				Restore: func(h host.Host) error { return h.PkgInstall("Mozilla Firefox") }},
+			{Name: "feature", Params: P{"name": "feature:TelnetClient"}, Break: func(h host.Host) error { return h.PkgRemove("feature:TelnetClient") },
+				Restore: func(h host.Host) error { return h.PkgInstall("feature:TelnetClient") }}},
 	})
 }
 
