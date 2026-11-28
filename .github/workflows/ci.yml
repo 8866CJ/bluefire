@@ -63,3 +63,6 @@ jobs:
       - run: go build -mod=vendor -o bin/ ./cmd/...
       - run: New-Item -ItemType File C:\bluefire-practice-vm -Force
       - run: bin\bluefire.exe selftest
+      # Full image build on the same disposable machine: plant, install and start
+      # the scoring service, score 0, run the fix script, full marks, penalty.
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File test\windows\e2e.ps1 "$PWD\bin" "$PWD\scenarios\windows11-easy.yaml" "$PWD\test\fix\windows11-easy.ps1"
