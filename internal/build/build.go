@@ -282,9 +282,12 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 	if h.OS() == "windows" {
 		// Only SYSTEM and Administrators may touch the engine and its data.
 		for _, dir := range []string{p.Dir, p.Data} {
-			h.Run("icacls.exe", dir, "/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "/T", "/Q")
+			// Set on the folder only: the files inherit. (Applying it file by file
+			// with /T left the engine binary with no usable ACL: "access denied" at start.)
+			h.Run("icacls.exe", dir, "/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "/Q")
 		}
-		h.Run("icacls.exe", p.Dir, "/grant", "Users:(RX)", "/Q")
+		// competitors need to open the score report
+		h.Run("icacls.exe", p.Dir, "/grant", "Users:(OI)(CI)RX", "/Q")
 		link := host.Join(h, d, "Bluefire Score Report.url")
 		h.WriteFile(link, []byte("[InternetShortcut]\r\nURL=file:///"+strings.ReplaceAll(p.Report, `\`, "/")+"\r\n"), 0o644)
 		h.Run("sc.exe", "stop", "BluefireEngine")
