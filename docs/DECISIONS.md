@@ -146,3 +146,7 @@ An outside review of the finished code (28 findings) led to these changes:
 - **Windows:** lock-out no longer reads as "password matches"; program, feature, Defender and WMI queries are generic and filtered in-process so the PowerShell log does not name what is being looked for; IIS values are read with `appcmd /text:`; engine directories get an Administrators/SYSTEM-only ACL; files for an account without a profile go to the Public desktop; the default WMI filter name no longer collides with a built-in one.
 - **Harness:** every fixture now also runs Inject → Revert with nothing in between and compares the machine, which caught one more revert bug (MySQL account).
 - **Not changed, recorded as known limits** (see docs/TESTING.md): Windows boot identity under Fast Startup and after a clock step; `Set-MpPreference` behaviour with tamper protection; quoting of non-MSI uninstall strings; `apt purge` on revert leaves automatically installed dependencies; several checks accept only the most common form of a fix (for example `a2dismod autoindex` or a Group Policy setting is not recognised).
+
+## D34. Update to D17: Windows check modules now run on real Windows
+- After publishing, the CI `windows` job ran `bluefire selftest` on a real Windows Server 2022 machine. 43 of 45 lifecycles passed on the first run; three defects were fixed and all 45 pass.
+- Still not run on real Windows: a full image build, the engine as a service, and Windows 10/11.
