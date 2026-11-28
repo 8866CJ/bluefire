@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	_ "bluefire/internal/checks"
 	"bluefire/internal/engine"
@@ -24,6 +26,9 @@ func open() *engine.Engine {
 	e, err := engine.Open(p, host.Local(), engine.SystemClock())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bluefire-engine:", err)
+		// a service has no console: leave the reason where a coach can find it
+		os.MkdirAll(p.Data, 0o700)
+		os.WriteFile(filepath.Join(p.Data, "engine-error.log"), []byte(time.Now().Format(time.RFC3339)+" "+err.Error()+"\n"), 0o600)
 		os.Exit(1)
 	}
 	b := e.Bundle.Engine

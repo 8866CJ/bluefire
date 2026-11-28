@@ -289,13 +289,20 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 		h.WriteFile(link, []byte("[InternetShortcut]\r\nURL=file:///"+strings.ReplaceAll(p.Report, `\`, "/")+"\r\n"), 0o644)
 		h.Run("sc.exe", "stop", "BluefireEngine")
 		h.Run("sc.exe", "delete", "BluefireEngine")
-		if out, code, err := h.Run("sc.exe", "create", "BluefireEngine", "binPath=", `"`+p.Engine+`" service`, "start=", "auto", "DisplayName=", "Bluefire Scoring Engine"); err != nil || code != 0 {
+		// Quote the path only if it needs it: sc.exe stores the value verbatim.
+		binPath := p.Engine + " service"
+		if strings.Contains(p.Engine, " ") {
+			binPath = `"` + p.Engine + `" service`
+		}
+		if out, code, err := h.Run("sc.exe", "create", "BluefireEngine", "binPath=", binPath, "start=", "auto", "DisplayName=", "Bluefire Scoring Engine"); err != nil || code != 0 {
 			return fmt.Errorf("sc create: %v %s", err, out)
 		}
 		h.Run("sc.exe", "failure", "BluefireEngine", "reset=", "0", "actions=", "restart/5000/restart/5000/restart/5000")
 		h.Run("sc.exe", "description", "BluefireEngine", "Scores this practice image. Stopping it is recorded.")
 		if start {
-			h.Run("sc.exe", "start", "BluefireEngine")
+			if out, code, err := h.Run("sc.exe", "start", "BluefireEngine"); err != nil || code != 0 {
+				return fmt.Errorf("the scoring service was installed but did not start: %v %s", err, strings.TrimSpace(out))
+			}
 		}
 		return nil
 	}

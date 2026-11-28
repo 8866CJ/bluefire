@@ -341,7 +341,11 @@ func cmdBuild(args []string) int {
 		return 1
 	}
 	fmt.Printf("\nBuilt %q with seed %d: %d checks, maximum score %d.\n", res.Scenario.Name, res.Seed, len(res.Checks), res.MaxPoints())
-	fmt.Println("The scoring engine is installed and will start at the next boot. Shut this machine down now and snapshot or export it.")
+	if *start {
+		fmt.Println("The scoring engine is installed and running (--start).")
+	} else {
+		fmt.Println("The scoring engine is installed and will start at the next boot. Shut this machine down now and snapshot or export it.")
+	}
 	if cache != "" {
 		fmt.Println("NOTE: the package cache", cache, "names every planted package. Remove it (or detach that disk) before competitors get the image.")
 	}

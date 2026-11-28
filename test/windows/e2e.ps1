@@ -20,7 +20,14 @@ if (Test-Path "$work\scenario.yaml") { throw "the scenario file was left on the 
 Write-Host "=== scoring service"
 Start-Sleep 6
 $svc = Get-Service BluefireEngine
-if ($svc.Status -ne 'Running' -or $svc.StartType -ne 'Automatic') { throw "service state: $($svc.Status) / $($svc.StartType)" }
+if ($svc.Status -ne 'Running' -or $svc.StartType -ne 'Automatic') {
+  Write-Host "--- diagnostics"
+  sc.exe qc BluefireEngine; sc.exe query BluefireEngine
+  Get-Content C:\ProgramData\Bluefire\engine-error.log -ErrorAction SilentlyContinue
+  Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message.Substring(0, [Math]::Min(300, $_.Message.Length)) }
+  & C:\Bluefire\bluefire-engine.exe once
+  throw "service state: $($svc.Status) / $($svc.StartType)"
+}
 $page = (Invoke-WebRequest http://127.0.0.1:8640/ -UseBasicParsing).Content
 if ($page -notmatch 'Score Report') { throw "the engine's local page is not serving the report" }
 if (-not (Test-Path C:\Bluefire\ScoreReport.html)) { throw "no ScoreReport.html" }
