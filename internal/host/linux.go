@@ -23,8 +23,12 @@ import (
 
 // Linux drives a Debian-family system.
 type Linux struct {
-	DebCache string // when set, packages install only from .deb files in this directory
+	DebCache   string        // when set, packages install only from .deb files in this directory
+	CmdTimeout time.Duration // per command; 0 means the build default (20 min)
 }
+
+// SetCmdTimeout limits how long any single command may run (see Windows.SetCmdTimeout).
+func (l *Linux) SetCmdTimeout(d time.Duration) { l.CmdTimeout = d }
 
 // Local returns the Host for the machine we are running on.
 func Local() Host { return &Linux{} }
@@ -672,12 +676,20 @@ func (l *Linux) RegSet(string, string, string, string) error { return ErrUnsuppo
 func (l *Linux) RegDel(string, string) error                 { return ErrUnsupported }
 
 func (l *Linux) Run(name string, args ...string) (string, int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	limit := l.CmdTimeout
+	if limit <= 0 {
+		limit = 20 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	cmd.WaitDelay = 10 * time.Second // don't block on a pipe held open by a grandchild after the kill
 	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return string(out), -1, fmt.Errorf("%s timed out after %s", name, limit)
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return string(out), ee.ExitCode(), nil

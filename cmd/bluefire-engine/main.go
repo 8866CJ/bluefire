@@ -23,7 +23,13 @@ func open() *engine.Engine {
 	if self, err := os.Executable(); err == nil && os.Getenv("BLUEFIRE_DEV") != "" {
 		p.Engine = self
 	}
-	e, err := engine.Open(p, host.Local(), engine.SystemClock())
+	h := host.Local()
+	// Scoring re-runs every check each interval: a command that hangs (Windows servicing
+	// busy, a stuck tool) must not freeze scoring and the control page. Builds keep 20 min.
+	if t, ok := h.(interface{ SetCmdTimeout(time.Duration) }); ok {
+		t.SetCmdTimeout(90 * time.Second)
+	}
+	e, err := engine.Open(p, h, engine.SystemClock())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bluefire-engine:", err)
 		// a service has no console: leave the reason where a coach can find it

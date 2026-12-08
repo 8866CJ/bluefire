@@ -28,7 +28,8 @@ import (
 // Windows drives Windows 10/11 and Server 2019/2022 through the built-in
 // tools (net, secedit, auditpol, PowerShell) and native service/registry APIs.
 type Windows struct {
-	MSICache string
+	MSICache   string
+	CmdTimeout time.Duration // per command; 0 means the build default (20 min)
 
 	mu       sync.Mutex
 	secCache map[string]string
@@ -120,10 +121,25 @@ func (w *Windows) Walk(root string, fn func(string, FileInfo) error) error {
 	})
 }
 
+// SetCmdTimeout limits how long any single command may run (the engine uses a short one,
+// so one hung check cannot stall scoring).
+func (w *Windows) SetCmdTimeout(d time.Duration) { w.CmdTimeout = d }
+
 func (w *Windows) Run(name string, args ...string) (string, int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	limit := w.CmdTimeout
+	if limit <= 0 {
+		limit = 20 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	// After the kill, stop waiting for output even if a grandchild (DISM, TiWorker helpers)
+	// still holds the pipe open; without this CombinedOutput can block forever.
+	cmd.WaitDelay = 10 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return string(out), -1, fmt.Errorf("%s timed out after %s", name, limit)
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return string(out), ee.ExitCode(), nil
