@@ -701,6 +701,13 @@ func (w *Windows) PolicyGet(domain, key string) (string, error) {
 			return "1", nil
 		}
 		return "", fmt.Errorf("task %s: %w", key, ErrNotExist)
+	case "listen":
+		// key is a TCP port; the value is the owning process id
+		out, err := w.ps("(Get-NetTCPConnection -State Listen -LocalPort " + strconv.Itoa(atoiSafe(key)) + " -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess")
+		if err != nil || strings.TrimSpace(out) == "" {
+			return "", fmt.Errorf("nothing listens on %s: %w", key, ErrNotExist)
+		}
+		return strings.TrimSpace(out), nil
 	case "acl":
 		out, code, err := w.Run("icacls.exe", key)
 		if err != nil || code != 0 {
@@ -800,7 +807,17 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 		if value == "" {
 			return w.must("schtasks.exe", "/delete", "/tn", key, "/f")
 		}
+		if cmd, ok := strings.CutPrefix(value, "boot:"); ok { // start at boot instead of at logon
+			return w.must("schtasks.exe", "/create", "/tn", key, "/tr", cmd, "/sc", "onstart", "/ru", "SYSTEM", "/f")
+		}
 		return w.must("schtasks.exe", "/create", "/tn", key, "/tr", value, "/sc", "onlogon", "/ru", "SYSTEM", "/f")
+	case "listen":
+		// "" stops whatever listens on the port; otherwise value is a scheduled task to start now
+		if value == "" {
+			_, err := w.ps("Get-NetTCPConnection -State Listen -LocalPort " + strconv.Itoa(atoiSafe(key)) + " -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }")
+			return err
+		}
+		return w.must("schtasks.exe", "/run", "/tn", value)
 	case "acl":
 		if value == "" {
 			return w.must("icacls.exe", key, "/remove:g", "Everyone")
@@ -893,3 +910,5 @@ func (w *Windows) RegDel(key, name string) error {
 	}
 	return nil
 }
+
+func atoiSafe(s string) int { n, _ := strconv.Atoi(s); return n }
