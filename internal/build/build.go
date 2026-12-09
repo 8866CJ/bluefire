@@ -290,6 +290,11 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 		h.Run("icacls.exe", p.Dir, "/grant", "Users:(OI)(CI)RX", "/Q")
 		link := host.Join(h, d, "Bluefire Score Report.url")
 		h.WriteFile(link, []byte("[InternetShortcut]\r\nURL=file:///"+strings.ReplaceAll(p.Report, `\`, "/")+"\r\n"), 0o644)
+		if b.Engine.StartButton {
+			if err := installStartGate(h, p, b); err != nil {
+				return err
+			}
+		}
 		h.Run("sc.exe", "stop", "BluefireEngine")
 		h.Run("sc.exe", "delete", "BluefireEngine")
 		// Quote the path only if it needs it: sc.exe stores the value verbatim.
@@ -379,12 +384,38 @@ func cleanup(h host.Host, o *Options) {
 	h.Run("apt-get", "clean")
 }
 
+const startGateRunKey = `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
+
+// installStartGate makes every logon open the engine's /start page full screen until the round
+// runs: "preparing" while the first pass scores, then a Start round button. A launcher script
+// rather than Edge directly, so after Start (or with no engine) logons stay normal.
+func installStartGate(h host.Host, p engine.Paths, b *seal.Bundle) error {
+	port := b.Engine.ReportPort
+	if port <= 0 {
+		port = 8640
+	}
+	script := fmt.Sprintf(`# Bluefire start gate: until the round starts, show the Start round page full screen at logon.
+$api = 'http://127.0.0.1:%[1]d/api/round'
+for ($i = 0; $i -lt 120; $i++) { try { $r = Invoke-RestMethod $api -TimeoutSec 5; break } catch { Start-Sleep 5 } }
+if (-not $r -or $r.started) { exit }
+$edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $edge) { Start-Process 'http://127.0.0.1:%[1]d/start'; exit }
+Start-Process $edge '--kiosk http://127.0.0.1:%[1]d/start --edge-kiosk-type=fullscreen --no-first-run'
+`, port)
+	gate := host.Join(h, p.Dir, "start.ps1")
+	if err := h.WriteFile(gate, []byte(strings.ReplaceAll(script, "\n", "\r\n")), 0o644); err != nil {
+		return err
+	}
+	return h.RegSet(startGateRunKey, "BluefireStart", "REG_SZ", `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "`+gate+`"`)
+}
+
 // Revert undoes a build using the sealed bundle on the image.
 func Revert(h host.Host, p engine.Paths, b *seal.Bundle, log io.Writer) []error {
 	var errs []error
 	if h.OS() == "windows" {
 		h.Run("sc.exe", "stop", "BluefireEngine")
 		h.Run("sc.exe", "delete", "BluefireEngine")
+		h.RegDel(startGateRunKey, "BluefireStart")
 	} else {
 		h.ServiceSet("bluefire-engine.service", host.Disabled, host.Bool(false))
 		h.Remove(unitPath)

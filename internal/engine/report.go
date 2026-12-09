@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"os"
 	"strings"
 	"time"
 
@@ -32,10 +33,22 @@ type Report struct {
 	Flags   []Flag  `json:"flags"`
 	History []Point `json:"history"`
 	Port    int     `json:"port"`
-	Board   string  `json:"board,omitempty"` // scoreboard status line
+	Board   string  `json:"board,omitempty"`   // scoreboard status line
+	Waiting bool    `json:"waiting,omitempty"` // start_button image whose round has not started
 	// Debug data: never rendered in the competitor report.
 	Awards []Award `json:"-"`
 	Events []Event `json:"-"`
+}
+
+// WritePlaceholderReport gives the desktop shortcut something to open before the first scoring
+// pass finishes (minutes on Windows). It refreshes itself; the first real report replaces it.
+func (e *Engine) WritePlaceholderReport() {
+	if _, err := os.Stat(e.Paths.Report); err == nil {
+		return
+	}
+	writeAtomic(e.Paths.Report, []byte(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><title>Bluefire Score Report</title></head>`+
+		`<body style="font:18px system-ui,sans-serif;margin:60px auto;max-width:640px;text-align:center"><h1>Bluefire is scoring this image for the first time</h1>`+
+		`<p>This takes a few minutes. This page refreshes on its own and shows your score when it is ready.</p></body></html>`), 0o644)
 }
 
 // Port is the loopback port of the control page.
@@ -54,6 +67,7 @@ func (e *Engine) report(awards []Award, tot Totals, now time.Time) *Report {
 		TimeLimit: e.Bundle.Engine.TimeLimit, Seq: s.Seq, Totals: tot, Flags: append([]Flag(nil), s.Flags...),
 		History: append([]Point(nil), s.History...), Port: e.port(), Awards: awards, Events: append([]Event(nil), s.Events...)}
 	r.Board = e.board
+	r.Waiting = e.Bundle.Engine.StartButton && !s.RoundStarted
 	for _, a := range awards {
 		switch {
 		case a.Points > 0 && a.IsGroup:
@@ -175,6 +189,7 @@ table{width:100%;border-collapse:collapse;background:var(--card);font-size:.85re
 <div class="stat pen"><b>{{.R.Penalties}}</b><small>penalty points</small></div>
 <div class="stat"><b>{{dur .R.Elapsed}}</b><small>image running time{{if .R.TimeLimit}} · {{remaining .R}}{{end}}</small></div>
 </div>
+{{if .R.Waiting}}<div class="flags" role="status"><strong>The round has not started.</strong> The clock starts when you press Start round on <a href="http://127.0.0.1:{{.R.Port}}/start">http://127.0.0.1:{{.R.Port}}/start</a>.</div>{{end}}
 {{if .R.Flags}}<div class="flags" role="alert"><strong>Notices for your coach</strong>{{range .R.Flags}}<p>{{flag .Kind}}{{if gt .Count 1}} (×{{.Count}}){{end}}</p>{{end}}</div>{{end}}
 <h2>Points gained</h2>
 {{if .R.Gained}}<ul>{{range .R.Gained}}<li class="gain"><span>{{.Title}}</span><span class="p">{{if .Points}}+{{.Points}} pts{{else}}✓{{end}}</span></li>{{end}}</ul>{{else}}<div class="empty">Nothing scored yet. Read the README carefully, then start securing the system.</div>{{end}}

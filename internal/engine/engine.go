@@ -67,6 +67,12 @@ type Engine struct {
 	descs  map[string]check.Desc
 	mods   map[string]check.Module
 	last   atomic.Pointer[Report] // read without mu: a scoring pass holds mu for its whole run
+
+	// start_button images, also read without mu: Clock.Active() seconds when Start round was
+	// pressed (0 = not yet), and whether the saved state already says the round runs.
+	startAt    atomic.Int64
+	roundOn    atomic.Bool
+	readyNoted bool // the "image is ready" notification was shown (once per engine start)
 }
 
 // Open loads the sealed bundle and state from an installed image.
@@ -99,6 +105,7 @@ func New(p Paths, b *seal.Bundle, secret []byte, h host.Host, c Clock) *Engine {
 	}
 	var tampered bool
 	e.state, tampered = loadState(p.State, seal.MACKey(secret, "state"))
+	e.roundOn.Store(e.state.RoundStarted)
 	// The anchor records that this image has scored before and which instance
 	// it is. A state file that fails to authenticate, or that has vanished
 	// while the anchor says it existed, was tampered with.
@@ -265,6 +272,10 @@ func (e *Engine) Tick() *Report {
 		for _, n := range notes {
 			e.Notify(n.title, n.body, n.gain)
 		}
+		if r.Waiting && !e.readyNoted {
+			e.readyNoted = true
+			e.Notify("Your image is ready", "Press Start round on the Bluefire screen to begin. The clock starts when you press it.", true)
+		}
 	}
 	if e.Publish != nil {
 		e.Publish(r)
@@ -292,7 +303,7 @@ func (e *Engine) timeChecks(now time.Time, detect bool) {
 		if d := active - s.LastActive; d >= 0 && d < dMono {
 			dRun = d
 		}
-		s.Elapsed += dRun
+		s.Elapsed += e.roundTime(dRun, active)
 		if !detect {
 			return
 		}
@@ -315,10 +326,38 @@ func (e *Engine) timeChecks(now time.Time, detect bool) {
 	}
 	// A different boot: count the uptime of the new boot, and make sure the
 	// wall clock did not go backwards across the reboot.
-	s.Elapsed += boot
+	s.Elapsed += e.roundTime(boot, active)
 	if detect && dWall < -30 {
 		s.flag("clock-rollback", fmt.Sprintf("after a reboot the system clock is %s earlier than before", time.Duration(-dWall)*time.Second), now)
 	}
+}
+
+// roundTime is how much of d (seconds that just ran) counts as round time. Without a start
+// button, all of it. With one, none until Start round is pressed; then only what ran after the press.
+func (e *Engine) roundTime(d, active int64) int64 {
+	if !e.Bundle.Engine.StartButton || e.state.RoundStarted {
+		return d
+	}
+	p := e.startAt.Load()
+	if p == 0 {
+		return 0
+	}
+	e.state.RoundStarted = true
+	e.roundOn.Store(true)
+	return min(d, max(0, active-p))
+}
+
+// StartRound records that the competitor pressed Start round. It returns at once (a scoring pass
+// may hold mu for minutes); the next clock update starts the round from this moment.
+func (e *Engine) StartRound() {
+	if e.Bundle.Engine.StartButton && e.startAt.Load() == 0 {
+		e.startAt.Store(max(1, int64(e.Clock.Active()/time.Second)))
+	}
+}
+
+// RoundStarted reports whether the round clock runs (always true without a start button).
+func (e *Engine) RoundStarted() bool {
+	return !e.Bundle.Engine.StartButton || e.roundOn.Load() || e.startAt.Load() > 0
 }
 
 func (e *Engine) integrity(now time.Time) {

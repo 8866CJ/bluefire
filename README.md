@@ -207,6 +207,10 @@ Give each team a copy of the image. When they boot it and log in:
   requirements are only in the story text, so they have to read carefully.
 * **Forensics Question** files on the desktop: they type the answer after
   `ANSWER:` on the last line and save. Only the last answer line counts.
+* With `engine: {start_button: true}` in the scenario (Windows), logging in opens a
+  full-screen page instead of the desktop: "Preparing your image" while the first
+  scoring pass runs, then a **Start round** button. The round clock starts when
+  they press it, so nobody gets a head start; Alt+F4 then closes the page.
 * **Score Report** on the desktop shows points, penalties, how many scored
   issues are fixed (x of y) and how long the image has been running. It
   refreshes every 30 seconds.

@@ -154,3 +154,8 @@ An outside review of the finished code (28 findings) led to these changes:
 ## D35. Full Windows image build verified on Windows Server 2022
 - CI now builds `windows11-easy` end to end on a real Windows Server 2022 machine (see docs/TESTING.md). Two more defects were found and fixed: the engine folder's permissions were being reset file by file, which left the service unable to start, and the service's registered command line carried stray quotes.
 - Windows 10/11 and Server 2019 remain unverified on real machines.
+
+## D36. Long Windows scoring passes; start gate
+- **Last report without the lock:** the control page and `/api/report` read the last report through an atomic pointer. A pass holds the engine lock for its whole run, which on Windows 11 took about the whole interval, so the page never answered.
+- **A slow pass is not a stopped engine:** the clock bookkeeping also runs at the end of a pass, so stop detection measures only the gap between passes. Before this, a 58-check Windows 11 pass (3m45s) was fined as a stopped engine on every tick.
+- **`engine.start_button`:** the round clock (`Elapsed`) stands still until the competitor presses Start round on `/start`; time counts from the press, not from the next pass. Pressing returns at once (an atomic, not the lock). On Windows a Run-key launcher opens `/start` in Edge kiosk mode at each logon until the round runs. It is a soft gate: Alt+F4 or Ctrl+Alt+Del get past it, which is acceptable for practice.

@@ -37,6 +37,7 @@ type Engine struct {
 	ReportPort    int         `yaml:"report_port" json:"report_port"`
 	TimeLimit     int         `yaml:"time_limit" json:"time_limit"`
 	StopPenalty   int         `yaml:"stop_penalty" json:"stop_penalty"`
+	StartButton   bool        `yaml:"start_button" json:"start_button,omitempty"`
 	Scoreboard    *Scoreboard `yaml:"scoreboard" json:"scoreboard,omitempty"`
 }
 

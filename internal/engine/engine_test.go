@@ -374,3 +374,35 @@ func TestSlowPassIsNotAStoppedEngine(t *testing.T) {
 		t.Fatalf("real stop: flags=%q penalties=%d", flags(r), r.Penalties)
 	}
 }
+
+// start_button: the round clock stands still until Start round, then counts from the press.
+func TestStartButtonHoldsTheClock(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{flag("a", 5)}}
+	b.Engine.StartButton = true
+	e, h, clk := newEngine(t, b)
+	if r := e.Tick(); !r.Waiting || e.RoundStarted() {
+		t.Fatal("the round must wait for Start round")
+	}
+	clk.step(10 * time.Minute)
+	if r := e.Tick(); r.Elapsed != 0 || !r.Waiting {
+		t.Fatalf("clock ran before Start: elapsed %d", r.Elapsed)
+	}
+	clk.step(time.Minute) // not counted: before the press
+	e.StartRound()
+	if !e.RoundStarted() {
+		t.Fatal("StartRound must show at once, without waiting for a pass")
+	}
+	clk.step(2 * time.Minute)
+	if r := e.Tick(); r.Waiting || r.Elapsed != 120 {
+		t.Fatalf("after Start: waiting=%v elapsed=%d, want false/120", r.Waiting, r.Elapsed)
+	}
+	clk.step(time.Minute)
+	if r := e.Tick(); r.Elapsed != 180 {
+		t.Fatalf("elapsed %d, want 180", r.Elapsed)
+	}
+	// An engine restart keeps the round running.
+	if e2 := New(e.Paths, b, []byte("0123456789abcdef0123456789abcdef"), h, clk); !e2.RoundStarted() {
+		t.Fatal("the started round was lost across an engine restart")
+	}
+	_ = h
+}

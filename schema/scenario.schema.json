@@ -3614,6 +3614,10 @@
         "sounds": {
           "type": "boolean"
         },
+        "start_button": {
+          "description": "Hold the round clock until the competitor presses Start round on http://127.0.0.1:\u003creport_port\u003e/start; on Windows a full-screen window opens it at logon (default false).",
+          "type": "boolean"
+        },
         "stop_penalty": {
           "description": "Points lost each time the scoring engine is found to have been stopped (0 = flag only).",
           "maximum": 100,

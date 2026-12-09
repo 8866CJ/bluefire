@@ -66,7 +66,9 @@ type State struct {
 	Flags      []Flag                 `json:"flags"`
 	Fines      []Fine                 `json:"fines"`
 	History    []Point                `json:"history"` // score over time, for the timeline
-	MAC        string                 `json:"mac,omitempty"`
+	// start_button images: Start round was pressed. Until then the round clock (Elapsed) stands still.
+	RoundStarted bool   `json:"round_started,omitempty"`
+	MAC          string `json:"mac,omitempty"`
 }
 
 // Point is one sample of the score timeline.

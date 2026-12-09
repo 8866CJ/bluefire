@@ -18,6 +18,13 @@ var liveTmpl = template.Must(template.New("l").Parse(`<div style="max-width:860p
 <form method="post" action="/team" style="display:inline;margin-left:12px"><label>Team ID <input name="team" value="{{.}}" maxlength="40" style="padding:7px;font:inherit"></label> <button style="padding:8px 14px;font:inherit;cursor:pointer">Save</button></form>
 </div>`))
 
+func roundLength(minutes int) string {
+	if minutes <= 0 {
+		return "round"
+	}
+	return fmt.Sprintf("%d:%02d", minutes/60, minutes%60)
+}
+
 // Serve runs the loopback-only control page: live report, "score now", team ID
 // and the passphrase-protected debug view.
 func (e *Engine) Serve(kick chan<- struct{}) error {
@@ -40,10 +47,49 @@ func (e *Engine) Serve(kick chan<- struct{}) error {
 			fmt.Fprint(w, "The first scoring pass is still running; reload in a moment.")
 			return
 		}
+		if rep.Waiting && e.RoundStarted() { // pressed during a pass: the saved report catches up next pass
+			c := *rep
+			c.Waiting = false
+			rep = &c
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		var b strings.Builder
 		liveTmpl.Execute(&b, rep.Team)
 		fmt.Fprint(w, strings.Replace(rep.HTML(false), "<main>", b.String()+"<main>", 1))
+	})
+	// start_button images: the logon window shows /start until the round runs.
+	mux.HandleFunc("/start", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.Method == http.MethodPost {
+			if !local(r) {
+				http.Error(w, "POST from this page only", http.StatusMethodNotAllowed)
+				return
+			}
+			e.StartRound()
+			select { // score soon, so the report shows the running clock
+			case kick <- struct{}{}:
+			default:
+			}
+		}
+		page := func(refresh bool, body string) {
+			meta := ""
+			if refresh {
+				meta = `<meta http-equiv="refresh" content="5">`
+			}
+			fmt.Fprintf(w, `<!DOCTYPE html><html><head><meta charset="utf-8">%s<title>Bluefire</title></head><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0d1424;color:#e8edf8;font:20px system-ui,sans-serif;text-align:center"><div style="max-width:640px;padding:24px">%s</div></body></html>`, meta, body)
+		}
+		switch {
+		case e.RoundStarted():
+			page(false, `<h1>The round has started</h1><p>The clock is running. Press <b>Alt+F4</b> to close this window. Your score report is on the desktop.</p>`)
+		case e.Last() == nil:
+			page(true, `<h1>Preparing your image&hellip;</h1><p>Bluefire is checking the system for the first time. This takes a few minutes; do not use the computer yet. This page changes on its own when it is ready.</p>`)
+		default:
+			page(false, fmt.Sprintf(`<h1>Your image is ready</h1><p>Read the README on the desktop once the round starts. The %s clock starts when you press the button.</p><form method="post"><button style="margin-top:16px;padding:18px 42px;font:inherit;font-size:28px;cursor:pointer;border:0;border-radius:10px;background:#1f5eff;color:#fff" autofocus>Start round</button></form>`, roundLength(e.Bundle.Engine.TimeLimit)))
+		}
+	})
+	mux.HandleFunc("/api/round", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]bool{"gated": e.Bundle.Engine.StartButton, "ready": e.Last() != nil, "started": e.RoundStarted()})
 	})
 	mux.HandleFunc("/score", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !local(r) {

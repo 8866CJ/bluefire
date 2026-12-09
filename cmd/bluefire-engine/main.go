@@ -50,6 +50,7 @@ func open() *engine.Engine {
 
 func run() {
 	e := open()
+	e.WritePlaceholderReport()
 	stop, kick := make(chan struct{}), make(chan struct{}, 1)
 	go func() {
 		if err := e.Serve(kick); err != nil {

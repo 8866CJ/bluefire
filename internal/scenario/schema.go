@@ -101,6 +101,7 @@ func Schema() S {
 			"report_port":   S{"type": "integer", "minimum": 1024, "maximum": 65535},
 			"time_limit":    S{"type": "integer", "minimum": 0, "description": "Round length in minutes shown on the report (0 = none)."},
 			"stop_penalty":  S{"type": "integer", "minimum": 0, "maximum": 100, "description": "Points lost each time the scoring engine is found to have been stopped (0 = flag only)."},
+			"start_button":  S{"type": "boolean", "description": "Hold the round clock until the competitor presses Start round on http://127.0.0.1:<report_port>/start; on Windows a full-screen window opens it at logon (default false)."},
 			"scoreboard":    obj(S{"url": S{"type": "string", "pattern": `^https?://`}, "round_key": S{"type": "string", "minLength": 8}}, "url", "round_key"),
 		}),
 		"auto_penalties": S{"type": "boolean", "description": "Generate penalty checks for authorized users, admins, critical services and required software (default true)."},
