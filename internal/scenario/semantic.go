@@ -3,6 +3,7 @@ package scenario
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +62,22 @@ func (v *semantic) at(path ...string) (int, int) {
 // facts validates the scenario-level statements against each other.
 func (v *semantic) facts() {
 	sc := v.sc
+	if f := sc.Engine.TeamFormat; f != "" {
+		l, c := v.at("engine", "team_format")
+		if _, err := regexp.Compile(f); err != nil {
+			v.err(l, c, "/engine/team_format", "not a valid regular expression: %v", err)
+		} else if sc.Engine.TeamID != "required" {
+			v.warn(l, c, "/engine/team_format", "team_format is only used when team_id is required")
+		}
+	}
+	if sc.Engine.TeamID != "" && !slices.Contains([]string{"off", "optional", "required"}, sc.Engine.TeamID) {
+		l, c := v.at("engine", "team_id")
+		v.err(l, c, "/engine/team_id", "must be off, optional or required")
+	}
+	if sc.Engine.TeamID == "required" && !sc.Engine.StartButton {
+		l, c := v.at("engine", "team_id")
+		v.err(l, c, "/engine/team_id", "required asks for the team on the Start round page, so it needs start_button: true")
+	}
 	seen := map[string]string{strings.ToLower(sc.You.Name): "you"}
 	for i, a := range sc.Users.Admins {
 		l, c := v.at("users", "admins", strconv.Itoa(i))

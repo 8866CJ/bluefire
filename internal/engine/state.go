@@ -67,8 +67,13 @@ type State struct {
 	Fines      []Fine                 `json:"fines"`
 	History    []Point                `json:"history"` // score over time, for the timeline
 	// start_button images: Start round was pressed. Until then the round clock (Elapsed) stands still.
-	RoundStarted bool   `json:"round_started,omitempty"`
-	MAC          string `json:"mac,omitempty"`
+	RoundStarted bool `json:"round_started,omitempty"`
+	// time_limit: once Elapsed reaches the limit the score is frozen (see round.go).
+	TimeUp      bool      `json:"time_up,omitempty"`
+	TimeUpAt    time.Time `json:"time_up_at,omitempty"`
+	FrozenFines int       `json:"frozen_fines,omitempty"` // len(Fines) when time ran out
+	Warned      []int     `json:"warned,omitempty"`       // minutes-left warnings already sent (30, 5, 0 = time up)
+	MAC         string `json:"mac,omitempty"`
 }
 
 // Point is one sample of the score timeline.

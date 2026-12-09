@@ -39,6 +39,31 @@ type Engine struct {
 	StopPenalty   int         `yaml:"stop_penalty" json:"stop_penalty"`
 	StartButton   bool        `yaml:"start_button" json:"start_button,omitempty"`
 	Scoreboard    *Scoreboard `yaml:"scoreboard" json:"scoreboard,omitempty"`
+	TeamID        string      `yaml:"team_id" json:"team_id,omitempty"`         // off | optional | required ("" = off, or optional with a scoreboard)
+	TeamFormat    string      `yaml:"team_format" json:"team_format,omitempty"` // regex for required team IDs
+}
+
+// DefaultTeamFormat is the team ID pattern used in required mode when team_format is not set.
+const DefaultTeamFormat = `^[0-9]{2}-[0-9]{4}$`
+
+// TeamMode returns "off", "optional" or "required". Unset means off, except that a scoreboard
+// needs a team to report under, so it implies optional.
+func (e *Engine) TeamMode() string {
+	switch {
+	case e.TeamID != "":
+		return e.TeamID
+	case e.Scoreboard != nil && e.Scoreboard.URL != "":
+		return "optional"
+	}
+	return "off"
+}
+
+// TeamPattern is the regex a required team ID must match.
+func (e *Engine) TeamPattern() string {
+	if e.TeamFormat != "" {
+		return e.TeamFormat
+	}
+	return DefaultTeamFormat
 }
 
 type CheckDef struct {

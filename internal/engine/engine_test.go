@@ -1,6 +1,9 @@
 package engine
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -405,4 +408,157 @@ func TestStartButtonHoldsTheClock(t *testing.T) {
 		t.Fatal("the started round was lost across an engine restart")
 	}
 	_ = h
+}
+
+const testSecret = "0123456789abcdef0123456789abcdef"
+
+func TestTimeLimitFreezesScore(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{
+		flag("a", 5), flag("b", 3), flag("c", 2),
+		{ID: "svc", Type: "test.keep", Points: -4, Params: map[string]any{"name": "svc"}},
+	}}
+	b.Engine.TimeLimit = 40 // minutes
+	e, h, clk := newEngine(t, b)
+	var notes []string
+	e.Notify = func(title, body string, gain bool) { notes = append(notes, title) }
+	set(h, "a")
+	e.Tick()
+	clk.step(9 * time.Minute) // 31 min left: no warning yet
+	set(h, "b")
+	if r := e.Tick(); r.Points != 8 || r.TimeUp || len(notes) != 2 { // two gains
+		t.Fatalf("before the limit: %+v up=%v notes=%v", r.Totals, r.TimeUp, notes)
+	}
+	notes = nil
+	clk.step(2 * time.Minute) // 29 min left
+	e.Tick()
+	clk.step(time.Minute)
+	e.Tick() // still 28 left: no repeat
+	clk.step(23 * time.Minute) // 5 min left
+	e.Tick()
+	clk.step(time.Minute)
+	e.Tick()
+	if got := strings.Join(notes, "|"); got != "30 minutes left|5 minutes left" {
+		t.Fatalf("warnings: %q", got)
+	}
+	notes = nil
+	// After a restart the warnings are not sent again.
+	e = New(e.Paths, b, []byte(testSecret), h, clk)
+	e.Notify = func(title, body string, gain bool) { notes = append(notes, title) }
+	clk.step(time.Minute)
+	e.Tick()
+	if len(notes) != 0 {
+		t.Fatalf("repeated after restart: %v", notes)
+	}
+	// Past the limit: a fix adds nothing, a break subtracts nothing.
+	clk.step(10 * time.Minute)
+	set(h, "c")
+	h.WriteFile("/broken/svc", nil, 0o644)
+	r := e.Tick()
+	if !r.TimeUp || r.Points != 8 || r.Penalties != 0 || r.Found != 2 {
+		t.Fatalf("score must freeze at 8: %+v up=%v", r.Totals, r.TimeUp)
+	}
+	if got := strings.Join(notes, "|"); got != "Time is up" {
+		t.Fatalf("time-up notification: %q", got)
+	}
+	if !strings.Contains(r.HTML(false), "Time is up") {
+		t.Fatal("report does not say time is up")
+	}
+	clk.step(5 * time.Minute)
+	if r = e.Tick(); r.Points != 8 || r.Penalties != 0 || len(notes) != 1 {
+		t.Fatalf("still frozen: %+v notes=%v", r.Totals, notes)
+	}
+	// The freeze survives a restart.
+	e2 := New(e.Paths, b, []byte(testSecret), h, clk)
+	clk.step(time.Minute)
+	if r = e2.Tick(); !r.TimeUp || r.Points != 8 || r.Penalties != 0 {
+		t.Fatalf("freeze lost on restart: %+v", r.Totals)
+	}
+}
+
+func TestTimeLimitCountsFromStart(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{flag("a", 5)}}
+	b.Engine.StartButton, b.Engine.TimeLimit = true, 10
+	e, h, clk := newEngine(t, b)
+	e.Tick()
+	clk.step(time.Hour) // waiting: nothing counts
+	if r := e.Tick(); r.TimeUp {
+		t.Fatal("time ran out before Start round")
+	}
+	e.StartRound()
+	clk.step(5 * time.Minute)
+	set(h, "a")
+	if r := e.Tick(); r.TimeUp || r.Points != 5 {
+		t.Fatalf("5 min into the round: %+v up=%v", r.Totals, r.TimeUp)
+	}
+	clk.step(6 * time.Minute)
+	if r := e.Tick(); !r.TimeUp || r.Points != 5 {
+		t.Fatalf("11 min into the round: %+v up=%v", r.Totals, r.TimeUp)
+	}
+}
+
+func postStart(h http.Handler, team string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/start", strings.NewReader(url.Values{"team": {team}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func getPage(h http.Handler, path string) string {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	return w.Body.String()
+}
+
+func TestTeamIDModes(t *testing.T) {
+	kick := make(chan struct{}, 1)
+	mk := func(mode string, sb bool) (*Engine, http.Handler) {
+		b := &seal.Bundle{Checks: []scenario.CheckDef{flag("a", 5)}}
+		b.Engine.StartButton, b.Engine.TeamID = true, mode
+		if sb {
+			b.Engine.Scoreboard = &scenario.Scoreboard{URL: "http://x", RoundKey: "k"}
+		}
+		e, _, _ := newEngine(t, b)
+		e.Tick()
+		return e, e.Handler(kick)
+	}
+	// off (default): no team field anywhere, Start works.
+	e, h := mk("", false)
+	if strings.Contains(getPage(h, "/start"), `name="team"`) || strings.Contains(getPage(h, "/"), "Team ID") {
+		t.Fatal("off mode shows a team box")
+	}
+	if w := postStart(h, ""); w.Code != 200 || !e.RoundStarted() {
+		t.Fatalf("off: start refused (%d)", w.Code)
+	}
+	// A scoreboard with no team_id means optional: the control page has the box.
+	if _, h = mk("", true); !strings.Contains(getPage(h, "/"), "Team ID") {
+		t.Fatal("scoreboard should imply an optional team box")
+	}
+	// optional: box on the control page, none required to start.
+	e, h = mk("optional", false)
+	if strings.Contains(getPage(h, "/start"), `name="team"`) || !strings.Contains(getPage(h, "/"), "Team ID") {
+		t.Fatal("optional: wrong boxes")
+	}
+	if postStart(h, "").Code != 200 || !e.RoundStarted() {
+		t.Fatal("optional: start refused")
+	}
+	// required.
+	e, h = mk("required", false)
+	if !strings.Contains(getPage(h, "/start"), `name="team"`) {
+		t.Fatal("required: /start has no team field")
+	}
+	for _, bad := range []string{"", "abc", "1-2", "12-34567"} {
+		if w := postStart(h, bad); w.Code != 400 || e.RoundStarted() {
+			t.Fatalf("required: %q was accepted (%d)", bad, w.Code)
+		}
+	}
+	if w := postStart(h, " 12-3456 "); w.Code != 200 || !e.RoundStarted() {
+		t.Fatalf("required: valid team refused (%d)", w.Code)
+	}
+	if r := e.Tick(); r.Team != "12-3456" {
+		t.Fatalf("team not saved: %q", r.Team)
+	}
+	if e2 := New(e.Paths, e.Bundle, []byte(testSecret), e.Host, e.Clock); e2.state.Team != "12-3456" {
+		t.Fatal("team not persisted")
+	}
 }

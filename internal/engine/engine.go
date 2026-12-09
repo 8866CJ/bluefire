@@ -73,6 +73,7 @@ type Engine struct {
 	startAt    atomic.Int64
 	roundOn    atomic.Bool
 	readyNoted bool // the "image is ready" notification was shown (once per engine start)
+	pendingTeam atomic.Pointer[string] // team entered on /start, applied by the next pass (the handler must not wait for mu)
 }
 
 // Open loads the sealed bundle and state from an installed image.
@@ -153,12 +154,21 @@ func (e *Engine) Tick() *Report {
 	}
 	e.timeChecks(now, true)
 	e.integrity(now)
+	frozen := e.limitReached(now)
 
 	// 1. Evaluate every check; an Unknown result keeps the last known state.
 	res := map[string]Result{}
 	for i := range e.Bundle.Checks {
 		c := &e.Bundle.Checks[i]
 		m := e.mods[c.ID]
+		if frozen { // time is up: keep every state as it was at the limit
+			if cs := s.Checks[c.ID]; cs != nil {
+				res[c.ID] = Result{cs.Last, cs.Evidence}
+			} else {
+				res[c.ID] = Result{check.Unknown, ""}
+			}
+			continue
+		}
 		if m == nil {
 			res[c.ID] = Result{check.Unknown, "check type " + c.Type + " is not known to this engine"}
 			continue
@@ -192,7 +202,11 @@ func (e *Engine) Tick() *Report {
 		gain        bool
 	}
 	var notes []note
-	for _, a := range awards {
+	transitions := awards
+	if frozen { // no events, fines or notifications after the limit
+		transitions = nil
+	}
+	for _, a := range transitions {
 		cs := s.Checks[a.ID]
 		if cs == nil {
 			cs = &checkState{}
@@ -253,8 +267,8 @@ func (e *Engine) Tick() *Report {
 		j, _ := json.Marshal(map[string]string{"Instance": s.Instance})
 		writeAtomic(e.Paths.Anchor, seal.Seal(seal.MACKey(e.secret, "anchor"), j), 0o600)
 	}
-	tot := Summarize(awards, s.Fines)
-	if n := len(s.History); n == 0 || s.History[n-1].Score != tot.Points+tot.Penalties || s.Elapsed-s.History[n-1].Elapsed >= 300 {
+	tot := Summarize(awards, s.finesNow())
+	if n := len(s.History); !frozen && (n == 0 || s.History[n-1].Score != tot.Points+tot.Penalties || s.Elapsed-s.History[n-1].Elapsed >= 300) {
 		s.History = append(s.History, Point{s.Elapsed, tot.Points + tot.Penalties})
 		if len(s.History) > 2000 {
 			s.History = s.History[len(s.History)-2000:]
@@ -272,6 +286,9 @@ func (e *Engine) Tick() *Report {
 		fmt.Fprintln(os.Stderr, "bluefire-engine: writing report:", err)
 	}
 	if e.Notify != nil {
+		for _, n := range e.limitNotes(tot) {
+			e.Notify(n.title, n.body, false)
+		}
 		for _, n := range notes {
 			e.Notify(n.title, n.body, n.gain)
 		}
