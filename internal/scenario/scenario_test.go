@@ -66,6 +66,9 @@ func TestValidationErrors(t *testing.T) {
 		{"dedicated and generic config", "checks:\n  - {id: a, type: ssh.setting, points: 3, params: {key: PermitRootLogin, expect: 'no', plant: 'yes'}}\n  - {id: b, type: config.setting, points: 3, params: {path: /etc/ssh/sshd_config, format: space, key: permitrootlogin, expect: 'no', plant: 'yes'}}\n", "one fix would score twice"},
 		{"requires a penalty", "checks:\n  - {id: a, type: package.required, points: -3, params: {package: vim}}\n  - {id: b, type: user.unauthorized, points: 3, params: {user: zed}, requires: [a]}\n", "is a penalty check"},
 		{"octal-looking variable", "vars: {m: {pick_from: ['0777']}}\nchecks:\n  - {id: a, type: file.permissions, points: 3, params: {path: /etc/shadow, max_mode: '640', plant_mode: \"${m}\"}}\n  - {id: a, type: user.unauthorized, points: 1, params: {user: q}}\n", "duplicate check id"},
+		{"bad team_id", "engine: {team_id: maybe}\n", "/engine/team_id"},
+		{"required team needs start_button", "engine: {team_id: required}\n", "needs start_button"},
+		{"bad team_format", "engine: {team_id: required, start_button: true, team_format: \"(\"}\n", "not a valid regular expression"},
 		{"yaml syntax", "checks: [\n", "s.yaml:"},
 	}
 	for _, c := range cases {

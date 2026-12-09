@@ -211,11 +211,22 @@ Give each team a copy of the image. When they boot it and log in:
   full-screen page instead of the desktop: "Preparing your image" while the first
   scoring pass runs, then a **Start round** button. The round clock starts when
   they press it, so nobody gets a head start; Alt+F4 then closes the page.
-* **Score Report** on the desktop shows points, penalties, how many scored
-  issues are fixed (x of y) and how long the image has been running. It
-  refreshes every 30 seconds.
-* Opening <http://127.0.0.1:8640/> inside the image has a **Score now** button
-  and a box to enter a team ID.
+* **Score Report** on the desktop shows points, penalties, "x out of y scored
+  vulnerabilities found", round time, time remaining (with `time_limit`) and
+  when it was last updated. It refreshes every 30 seconds.
+* With `engine: {time_limit: 90}` (minutes) the score freezes when time runs
+  out: later fixes and breaks change nothing, the report and the Start page say
+  "Time is up" with the final score, and notifications warn at 30 and 5 minutes
+  left. With `start_button` the limit counts from Start round. A pass only
+  notices time is up when it runs, so the score can stop up to one scoring
+  interval early.
+* Opening <http://127.0.0.1:8640/> inside the image has a **Score now** button.
+  A team ID box appears only if the scenario sets `engine.team_id`
+  (`off` is the default: solo practice is never asked for one; `optional` adds
+  the box; `required` asks on the Start page and refuses Start round until the ID
+  matches `engine.team_format`, default `^[0-9]{2}-[0-9]{4}$`; it needs
+  `start_button: true`). A configured `scoreboard` implies `optional`, because
+  the scoreboard needs a team to report under.
 * Desktop notifications announce points gained and lost (sounds are optional,
   set `engine.sounds: true` in the scenario).
 
@@ -302,7 +313,7 @@ engine:
 ```
 
 Each team then enters a team ID at <http://127.0.0.1:8640/> inside their
-image. Images keep scoring normally if the scoreboard is unreachable.
+image (or on the Start page with `team_id: required`). Images keep scoring normally if the scoreboard is unreachable.
 
 ## 8. Working fully offline
 

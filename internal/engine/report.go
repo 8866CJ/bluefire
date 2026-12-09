@@ -35,6 +35,8 @@ type Report struct {
 	Port    int     `json:"port"`
 	Board   string  `json:"board,omitempty"`   // scoreboard status line
 	Waiting bool    `json:"waiting,omitempty"` // start_button image whose round has not started
+	TeamMode string `json:"team_mode,omitempty"` // off | optional | required
+	TimeUp  bool    `json:"time_up,omitempty"` // time_limit reached: the score is final
 	// Debug data: never rendered in the competitor report.
 	Awards []Award `json:"-"`
 	Events []Event `json:"-"`
@@ -67,7 +69,11 @@ func (e *Engine) report(awards []Award, tot Totals, now time.Time) *Report {
 		TimeLimit: e.Bundle.Engine.TimeLimit, Seq: s.Seq, Totals: tot, Flags: append([]Flag(nil), s.Flags...),
 		History: append([]Point(nil), s.History...), Port: e.port(), Awards: awards, Events: append([]Event(nil), s.Events...)}
 	r.Board = e.board
+	r.TeamMode = e.TeamMode()
 	r.Waiting = e.Bundle.Engine.StartButton && !s.RoundStarted
+	if r.TimeUp = s.TimeUp; r.TimeUp {
+		r.Elapsed = min(r.Elapsed, int64(r.TimeLimit)*60)
+	}
 	for _, a := range awards {
 		switch {
 		case a.Points > 0 && a.IsGroup:
@@ -80,7 +86,7 @@ func (e *Engine) report(awards []Award, tot Totals, now time.Time) *Report {
 			r.Gained = append(r.Gained, Line{a.Title + " (part of a group)", 0})
 		}
 	}
-	for _, f := range s.Fines {
+	for _, f := range s.finesNow() {
 		title := "Penalty"
 		switch f.Kind {
 		case "ordering":
@@ -149,7 +155,7 @@ var reportTmpl = template.Must(template.New("r").Funcs(template.FuncMap{
 	"state": func(s check.State) string { return s.String() },
 	"remaining": func(r *Report) string {
 		left := int64(r.TimeLimit)*60 - r.Elapsed
-		if left < 0 {
+		if left <= 0 {
 			return "time is up"
 		}
 		return fmtDur(left) + " left"
@@ -182,13 +188,15 @@ footer{margin-top:28px;color:var(--mute);font-size:.85rem}a{color:var(--accent)}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:.85rem}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
 .pass{color:var(--good)}.fail{color:var(--bad)}.scroll{overflow-x:auto}
 </style></head><body><main>
-<header><h1><span>Bluefire</span> Score Report</h1><div class="sub">{{.R.Image}}{{if .R.Team}} · Team {{.R.Team}}{{end}}</div></header>
+<header><h1><span>Bluefire</span> Score Report</h1><div class="sub">{{.R.Image}}{{if .R.Team}} · Team {{.R.Team}}{{end}} · Last updated {{.R.Generated.Format "15:04:05"}}</div></header>
 <div class="stats">
 <div class="stat"><b>{{.Score}}</b><small>points out of {{.R.Max}}</small></div>
-<div class="stat"><b>{{.R.Found}} / {{.R.Scored}}</b><small>scored issues fixed</small></div>
+<div class="stat"><b>{{.R.Found}} out of {{.R.Scored}}</b><small>scored vulnerabilities found</small></div>
 <div class="stat pen"><b>{{.R.Penalties}}</b><small>penalty points</small></div>
-<div class="stat"><b>{{dur .R.Elapsed}}</b><small>image running time{{if .R.TimeLimit}} · {{remaining .R}}{{end}}</small></div>
+<div class="stat"><b>{{dur .R.Elapsed}}</b><small>round time</small></div>
+{{if .R.TimeLimit}}<div class="stat"><b>{{if .R.TimeUp}}Time is up{{else}}{{remaining .R}}{{end}}</b><small>of {{.R.TimeLimit}} minutes</small></div>{{end}}
 </div>
+{{if .R.TimeUp}}<div class="flags" role="status"><strong>Time is up.</strong> Your final score is {{.Score}} points. Changes made now no longer count.</div>{{end}}
 {{if .R.Waiting}}<div class="flags" role="status"><strong>The round has not started.</strong> The clock starts when you press Start round on <a href="http://127.0.0.1:{{.R.Port}}/start">http://127.0.0.1:{{.R.Port}}/start</a>.</div>{{end}}
 {{if .R.Flags}}<div class="flags" role="alert"><strong>Notices for your coach</strong>{{range .R.Flags}}<p>{{flag .Kind}}{{if gt .Count 1}} (×{{.Count}}){{end}}</p>{{end}}</div>{{end}}
 <h2>Points gained</h2>
@@ -204,7 +212,7 @@ table{width:100%;border-collapse:collapse;background:var(--card);font-size:.85re
 <h2>Debug: flags</h2>{{range .R.Flags}}<p><b>{{.Kind}}</b> ×{{.Count}}: {{.Detail}}</p>{{else}}<p>none</p>{{end}}
 {{end}}
 <footer>Updated {{.R.Generated.Format "2006-01-02 15:04:05"}} · pass #{{.R.Seq}}.{{if .R.Board}} Scoreboard: {{.R.Board}}.{{end}}
-{{if not .Debug}}This page refreshes every 30 seconds. To score right now or set your team ID, open <a href="http://127.0.0.1:{{.R.Port}}/">http://127.0.0.1:{{.R.Port}}/</a>.{{end}}
+{{if not .Debug}}This page refreshes every 30 seconds. To score right now{{if ne .R.TeamMode "off"}} or set your team ID{{end}}, open <a href="http://127.0.0.1:{{.R.Port}}/">http://127.0.0.1:{{.R.Port}}/</a>.{{end}}
 <br>Bluefire is a practice tool for student cyber-defense teams. It is not affiliated with any competition.</footer>
 </main></body></html>
 `))
