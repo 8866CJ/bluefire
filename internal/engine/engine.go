@@ -70,10 +70,15 @@ type Engine struct {
 
 	// start_button images, also read without mu: Clock.Active() seconds when Start round was
 	// pressed (0 = not yet), and whether the saved state already says the round runs.
-	startAt    atomic.Int64
-	roundOn    atomic.Bool
-	readyNoted bool // the "image is ready" notification was shown (once per engine start)
+	startAt     atomic.Int64
+	roundOn     atomic.Bool
+	readyNoted  bool                   // the "image is ready" notification was shown (once per engine start)
 	pendingTeam atomic.Pointer[string] // team entered on /start, applied by the next pass (the handler must not wait for mu)
+
+	// tamper bookkeeping that only needs to live as long as the process (see D38)
+	seen     bool      // a scoring pass already ran in this process
+	backFrom time.Time // clock was behind the last pass right after a reboot; waiting for time sync
+	integErr int       // consecutive unreadable-engine-binary passes
 }
 
 // Open loads the sealed bundle and state from an installed image.
@@ -263,10 +268,6 @@ func (e *Engine) Tick() *Report {
 		rand.Read(b)
 		s.Instance = hex.EncodeToString(b)
 	}
-	if _, err := os.Stat(e.Paths.Anchor); err != nil {
-		j, _ := json.Marshal(map[string]string{"Instance": s.Instance})
-		writeAtomic(e.Paths.Anchor, seal.Seal(seal.MACKey(e.secret, "anchor"), j), 0o600)
-	}
 	tot := Summarize(awards, s.finesNow())
 	if n := len(s.History); !frozen && (n == 0 || s.History[n-1].Score != tot.Points+tot.Penalties || s.Elapsed-s.History[n-1].Elapsed >= 300) {
 		s.History = append(s.History, Point{s.Elapsed, tot.Points + tot.Penalties})
@@ -279,6 +280,8 @@ func (e *Engine) Tick() *Report {
 	e.timeChecks(e.Clock.Wall(), false)
 	if err := s.save(e.Paths.State, key); err != nil {
 		s.flag("state-write", "could not save score state: "+err.Error(), now)
+	} else {
+		e.writeAnchor() // after the state: power loss in between must not look like a deleted state file
 	}
 	r := e.report(awards, tot, now)
 	e.last.Store(r)
@@ -303,24 +306,45 @@ func (e *Engine) Tick() *Report {
 	return r
 }
 
+const (
+	earlyBoot  = 10 * 60 // s of uptime: a wall-clock step this soon after boot is time sync (VMware Tools, w32time), not tampering
+	pauseSlack = 5 * 60  // s: wall time running ahead of monotonic time by less than this is a VM pause or resume catch-up
+)
+
 // timeChecks advances the image clock from monotonic time and, when detect is set, looks for a
-// stopped engine, a rolled-back clock, or a time jump (live snapshot revert).
+// stopped engine, a rolled-back clock, or a time jump (live snapshot revert). See D38 for what is
+// deliberately tolerated.
 func (e *Engine) timeChecks(now time.Time, detect bool) {
 	s := e.state
 	boot := int64(e.Clock.SinceBoot() / time.Second)
 	active := int64(e.Clock.Active() / time.Second)
 	bootID := e.Clock.BootID()
-	defer func() { s.LastWall, s.LastBoot, s.LastActive, s.BootID = now, boot, active, bootID }()
+	first := !e.seen
+	defer func() {
+		s.LastWall, s.LastBoot, s.LastActive, s.BootID = now, boot, active, bootID
+		e.seen = e.seen || detect
+	}()
+	if detect && !e.backFrom.IsZero() {
+		switch {
+		case !now.Before(e.backFrom.Add(-30 * time.Second)): // time sync fixed the clock
+			e.backFrom = time.Time{}
+		case boot > earlyBoot:
+			s.flag("clock-rollback", fmt.Sprintf("after a reboot the system clock is still %s earlier than before", e.backFrom.Sub(now).Round(time.Second)), now)
+			e.backFrom = time.Time{}
+		}
+	}
 	if s.LastWall.IsZero() {
-		return
+		return // first pass ever: nothing from the build machine to compare against
 	}
 	dWall := int64(now.Sub(s.LastWall) / time.Second)
 	key := seal.MACKey(e.secret, "state")
-	if bootID == s.BootID && boot >= s.LastBoot {
+	// Same boot: the id matches and neither counter went backwards. (The Windows id is constant, so
+	// there the counters alone tell a reboot, a Fast Startup resume or a snapshot restore apart.)
+	if bootID == s.BootID && boot >= s.LastBoot && active >= s.LastActive {
 		dMono := boot - s.LastBoot
 		// Time the machine spent suspended is neither image time nor an engine stop.
 		dRun := dMono
-		if d := active - s.LastActive; d >= 0 && d < dMono {
+		if d := active - s.LastActive; d < dMono {
 			dRun = d
 		}
 		s.Elapsed += e.roundTime(dRun, active)
@@ -336,19 +360,30 @@ func (e *Engine) timeChecks(now time.Time, detect bool) {
 				s.event(key, Event{Time: now, Elapsed: s.Elapsed, Kind: "engine-stopped", Delta: -p, Title: "The scoring engine was stopped", Evidence: detail})
 			}
 		}
+		if boot <= earlyBoot {
+			return
+		}
 		switch drift := dWall - dMono; {
 		case dWall < -30:
 			s.flag("clock-rollback", fmt.Sprintf("the system clock went back %s", time.Duration(-dWall)*time.Second), now)
-		case drift > 120 || drift < -120:
+		case (drift > pauseSlack && !first) || drift < -120:
+			// !first: a restarted engine (Fast Startup resume) may have been off while the wall clock ran.
 			s.flag("time-jump", fmt.Sprintf("the system clock moved %s while only %s really passed (clock change or snapshot revert)", time.Duration(dWall)*time.Second, time.Duration(dMono)*time.Second), now)
 		}
 		return
 	}
-	// A different boot: count the uptime of the new boot, and make sure the
-	// wall clock did not go backwards across the reboot.
-	s.Elapsed += e.roundTime(boot, active)
+	// A different boot: count the running time of the new boot. The wall clock must not be earlier
+	// than before the reboot; but a VM that was copied to another host often starts with a wrong
+	// clock that time sync fixes a minute later, so judge that again after the first minutes.
+	s.Elapsed += e.roundTime(active, active)
 	if detect && dWall < -30 {
-		s.flag("clock-rollback", fmt.Sprintf("after a reboot the system clock is %s earlier than before", time.Duration(-dWall)*time.Second), now)
+		if boot <= earlyBoot {
+			if e.backFrom.IsZero() {
+				e.backFrom = s.LastWall
+			}
+		} else {
+			s.flag("clock-rollback", fmt.Sprintf("after a reboot the system clock is %s earlier than before", time.Duration(-dWall)*time.Second), now)
+		}
 	}
 }
 
@@ -385,8 +420,24 @@ func (e *Engine) integrity(now time.Time) {
 		return
 	}
 	sum, err := seal.FileSHA256(e.Paths.Engine)
+	if err != nil && !os.IsNotExist(err) {
+		// A scanner or backup may hold the file for a moment: only a persistent failure counts.
+		if e.integErr++; e.integErr < 3 {
+			return
+		}
+	} else {
+		e.integErr = 0
+	}
 	if err != nil || sum != e.Bundle.EngineSHA {
 		e.state.flag("integrity", "the scoring engine binary does not match the one installed at build time", now)
+	}
+}
+
+// writeAnchor records that this image has scored, once.
+func (e *Engine) writeAnchor() {
+	if _, err := os.Stat(e.Paths.Anchor); err != nil {
+		j, _ := json.Marshal(map[string]string{"Instance": e.state.Instance})
+		writeAtomic(e.Paths.Anchor, seal.Seal(seal.MACKey(e.secret, "anchor"), j), 0o600)
 	}
 }
 

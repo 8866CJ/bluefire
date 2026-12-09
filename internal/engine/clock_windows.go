@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"strconv"
 	"time"
 	"unsafe"
 
@@ -29,18 +28,7 @@ func (sysClock) Active() time.Duration {
 
 var procUnbiased = windows.NewLazySystemDLL("kernel32.dll").NewProc("QueryUnbiasedInterruptTime")
 
-// BootID is the kernel's recorded boot time, which is constant for one boot.
-func (sysClock) BootID() string {
-	var info struct {
-		BootTime, CurrentTime, TimeZoneBias int64
-		TimeZoneID                          uint32
-		Reserved                            uint32
-		BootTimeBias, SleepTimeBias         uint64
-	}
-	var n uint32
-	if err := windows.NtQuerySystemInformation(windows.SystemTimeOfDayInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), &n); err == nil && info.BootTime != 0 {
-		return strconv.FormatInt(info.BootTime, 10)
-	}
-	// Fallback: boot time derived from the tick count, in 10-minute buckets.
-	return "t" + strconv.FormatInt(time.Now().Add(-windows.DurationSinceBoot()).Unix()/600, 10)
-}
+// BootID is constant on Windows. The kernel's boot time moves when the system clock is stepped
+// (w32time, VMware Tools) and Fast Startup does not change it, so it cannot tell boots apart;
+// the engine uses the monotonic counters going backwards instead.
+func (sysClock) BootID() string { return "win" }

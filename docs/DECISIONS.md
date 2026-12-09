@@ -165,3 +165,22 @@ An outside review of the finished code (28 findings) led to these changes:
 - **Warnings:** 30 minutes left, 5 minutes left, time up; each once, remembered in `State.Warned`. A limit of 30 minutes or less has no 30-minute warning (and likewise 5). If a restart finds several crossed, only the most urgent is announced.
 - **`engine.team_id`: `off` (default) | `optional` | `required`.** Solo practice is never blocked or nagged, so no setting means no team box. A configured `scoreboard` with no `team_id` means `optional`: the scoreboard cannot report without a team, and the control page box was already how teams entered one. `required` shows a Team ID field on the Start page and refuses Start round (HTTP 400) until the ID matches `engine.team_format` (default `^[0-9]{2}-[0-9]{4}$`; the regex is validated when the scenario loads). It needs `start_button: true`, because that page is where the ID is asked; the scenario validator rejects it otherwise. The team is applied by the next pass (the handler cannot wait for the engine lock) and saved with the state.
 - **Report:** "x out of y scored vulnerabilities found", round time, time remaining, last update time, and the scoreboard status line only when a scoreboard is configured. No competition branding.
+
+## D38. Tamper flags that fire on legitimate use
+Teams copy the same image to their own machines, so hardware, MAC, time zone and clock differences must not look like tampering. Flags stay informational (only the stop penalty changes the score).
+
+| Situation | Flags before | Now |
+|---|---|---|
+| Built image first booted on another machine, clock hours or days off | none (first pass compares nothing); but a Windows boot id that moved with the clock counted the whole uptime again | none |
+| Wrong host clock at boot, time sync steps it back or forward a minute later | `clock-rollback` / `time-jump`; on Windows also a phantom reboot (boot time moves with the clock) that double-counted uptime | none: steps in the first 10 minutes of uptime are ignored |
+| VM paused or resumed, wall clock catches up | `time-jump` above 2 minutes | none up to 5 minutes; longer looks like a snapshot revert and is flagged |
+| Reboot mid-round, RTC behind the last pass | `clock-rollback` at once | judged again after the first 10 minutes: only a clock that stays behind is flagged |
+| Windows Fast Startup (boot id and counters unreliable, engine restarted) | possible `engine-stopped`/`time-jump`, whole uptime added to round time | counters going backwards mean a new boot; a restarted engine does not flag forward wall drift; elapsed uses suspend-free time |
+| Disk copied to another host between boots | `clock-rollback` if the new host's clock is behind | as the reboot row |
+| Engine binary briefly locked by a scanner | `integrity` at once | needs 3 failed passes in a row (a missing or changed file is still immediate) |
+| Power loss right after the first pass | anchor existed without state: false `state-tamper` | anchor is written after the state file; state read retries on a locked file |
+| Engine stopped, running clock set back, live snapshot revert, state deleted or edited, binary replaced | flagged | still flagged (tests in `engine_tamper_test.go`) |
+
+- **Windows boot id is constant** (`"win"`): the kernel boot time moves when the clock is stepped and Fast Startup keeps it, so a reboot is recognised only by the uptime counters going backwards. A reboot is missed only if the new boot already ran longer than the last pass saw, which the engine's start at boot rules out.
+- **Accepted gaps:** setting the clock back within 10 minutes of boot, and a snapshot revert shorter than 5 minutes, go unflagged. Neither gains more than those minutes, because round time comes from monotonic counters only.
+- **Unverified on real VMs:** that the unbiased interrupt time excludes the Fast Startup shutdown, and the size of the VMware Tools / w32time step.
