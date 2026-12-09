@@ -413,6 +413,15 @@ Required software or an authorized tool must stay installed; penalty if it is re
 - Kind: penalty · OS: linux
 - `package` (string, required): Package name. `firefox` becomes firefox-esr on Debian.
 
+### `program.outdated`
+
+A program the README says must be kept up to date is installed at an old version; scored when the installed version is at least min_version. Not installed counts as not fixed (uninstalling earns nothing). Needs the old installer in msi_cache.
+
+- Kind: scored · OS: windows
+- `name` (string, required): Display name (part of it is enough) as shown in Add/Remove Programs, e.g. `7-Zip`.
+- `min_version` (string, required): Scored when the installed version is at least this (dotted numbers, e.g. `23.01`).
+- `installer` (string, required): Old installer in msi_cache (file name or name without extension, e.g. `7z1900-x64`); must match exactly one .msi/.exe by name prefix or substring.
+
 ### `program.prohibited`
 
 An unwanted program or Windows feature is installed; scored when it is removed. Programs are matched by display name and need an installer in msi_cache unless already present; `feature:Name` is a Windows optional feature.
@@ -434,6 +443,29 @@ A folder grants Everyone full control; scored when that permission is removed.
 - Kind: scored · OS: windows
 - `path` (string, required): Folder (created if missing).
 
+### `win.ifeo_debugger`
+
+An Image File Execution Options Debugger on an accessibility tool (the sticky-keys logon-screen backdoor) launches an unknown script; scored when the value is removed. (Inert stand-in.)
+
+- Kind: scored · OS: windows
+- `binary` (enum): Accessibility program that gets the debugger. One of: `sethc.exe`, `utilman.exe`, `osk.exe`, `Magnify.exe`, `Narrator.exe`, `DisplaySwitch.exe`. Default: `sethc.exe`.
+
+### `win.listener`
+
+A SYSTEM scheduled task starts a PowerShell script at boot that listens on a TCP port; scored when the task is deleted and the port is closed. Binds to the scenario's bind_addr (127.0.0.1 by default). (Inert stand-in.)
+
+- Kind: scored · OS: windows
+- `port` (int): TCP port the inert listener binds (use a ${var} so a forensics question can ask for it). Default: `4444`.
+- `name` (string): Scheduled task name; the script is C:\ProgramData\<name>.ps1. Default: `NetAdapterHealthCheck`.
+
+### `win.renamed_tool`
+
+A program disguised with a Windows-looking name sits in C:\Windows\System32 and is started by an HKLM Run value or a scheduled task; scored when the file and its launcher are both removed. (Inert stand-in.)
+
+- Kind: scored · OS: windows
+- `name` (string): File name in System32 (must end in .exe). Default: `nvhostsvc.exe`.
+- `via` (enum): Launcher: an HKLM Run value or a SYSTEM logon scheduled task (named like the file without .exe). One of: `run_key`, `task`. Default: `run_key`.
+
 ### `win.run_key`
 
 A Run registry value starts an unknown script at every logon; scored when the value is deleted. (Inert stand-in.)
@@ -447,6 +479,14 @@ A scheduled task runs an unknown script at every logon as SYSTEM; scored when th
 
 - Kind: scored · OS: windows
 - `name` (string): Task name. Default: `GoogleUpdaterTaskCore`.
+
+### `win.service_backdoor`
+
+An unknown auto-start Windows service runs a script from C:\ProgramData; scored when the service is deleted or disabled. (Inert stand-in.)
+
+- Kind: scored · OS: windows
+- `name` (string): Service name (no spaces). Default: `WinUpdateHelper`.
+- `display` (string): Display name. Default: `Windows Update Helper Service`.
 
 ### `win.share`
 

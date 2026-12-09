@@ -702,12 +702,18 @@ func (w *Windows) PolicyGet(domain, key string) (string, error) {
 		}
 		return "", fmt.Errorf("task %s: %w", key, ErrNotExist)
 	case "listen":
-		// key is a TCP port; the value is the owning process id
-		out, err := w.ps("(Get-NetTCPConnection -State Listen -LocalPort " + strconv.Itoa(atoiSafe(key)) + " -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess")
-		if err != nil || strings.TrimSpace(out) == "" {
-			return "", fmt.Errorf("nothing listens on %s: %w", key, ErrNotExist)
+		// key is a TCP port; the value is the owning process id. One generic query for every listening
+		// port, filtered here: the PowerShell log must not name the port (D33), and it is cached per pass.
+		out, err := w.ps(`@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object { "$($_.LocalPort) $($_.OwningProcess)" }) | ConvertTo-Json -Compress`)
+		if err != nil {
+			return "", fmt.Errorf("listening ports: %v", err) // not ErrNotExist: a failed read must not score
 		}
-		return strings.TrimSpace(out), nil
+		for _, l := range jsonList[string](out) {
+			if port, pid, ok := strings.Cut(l, " "); ok && port == strconv.Itoa(atoiSafe(key)) {
+				return pid, nil
+			}
+		}
+		return "", fmt.Errorf("nothing listens on %s: %w", key, ErrNotExist)
 	case "acl":
 		out, code, err := w.Run("icacls.exe", key)
 		if err != nil || code != 0 {

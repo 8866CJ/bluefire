@@ -1870,6 +1870,57 @@
           "if": {
             "properties": {
               "type": {
+                "const": "program.outdated"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "installer": {
+                    "description": "Old installer in msi_cache (file name or name without extension, e.g. `7z1900-x64`); must match exactly one .msi/.exe by name prefix or substring.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "min_version": {
+                    "description": "Scored when the installed version is at least this (dotted numbers, e.g. `23.01`).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "Display name (part of it is enough) as shown in Add/Remove Programs, e.g. `7-Zip`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "min_version",
+                  "installer"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "program.prohibited"
               }
             }
@@ -1963,6 +2014,110 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.ifeo_debugger"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "binary": {
+                    "default": "sethc.exe",
+                    "description": "Accessibility program that gets the debugger.",
+                    "enum": [
+                      "sethc.exe",
+                      "utilman.exe",
+                      "osk.exe",
+                      "Magnify.exe",
+                      "Narrator.exe",
+                      "DisplaySwitch.exe"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.listener"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "NetAdapterHealthCheck",
+                    "description": "Scheduled task name; the script is C:\\ProgramData\\\u003cname\u003e.ps1.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "port": {
+                    "default": 4444,
+                    "description": "TCP port the inert listener binds (use a ${var} so a forensics question can ask for it).",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.renamed_tool"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "nvhostsvc.exe",
+                    "description": "File name in System32 (must end in .exe).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "via": {
+                    "default": "run_key",
+                    "description": "Launcher: an HKLM Run value or a SYSTEM logon scheduled task (named like the file without .exe).",
+                    "enum": [
+                      "run_key",
+                      "task"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "win.run_key"
               }
             }
@@ -2004,6 +2159,45 @@
                   "name": {
                     "default": "GoogleUpdaterTaskCore",
                     "description": "Task name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.service_backdoor"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "display": {
+                    "default": "Windows Update Helper Service",
+                    "description": "Display name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "default": "WinUpdateHelper",
+                    "description": "Service name (no spaces).",
                     "type": [
                       "string",
                       "integer",
@@ -3487,11 +3681,16 @@
             "package.outdated",
             "package.prohibited",
             "package.required",
+            "program.outdated",
             "program.prohibited",
             "program.required",
             "win.acl",
+            "win.ifeo_debugger",
+            "win.listener",
+            "win.renamed_tool",
             "win.run_key",
             "win.scheduled_task",
+            "win.service_backdoor",
             "win.share",
             "win.startup_file",
             "win.wmi_subscription",

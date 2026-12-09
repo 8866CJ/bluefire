@@ -2,6 +2,7 @@ package checks
 
 import (
 	_ "embed"
+	"errors"
 	"strings"
 
 	"bluefire/internal/check"
@@ -128,8 +129,12 @@ func (m *psListener) Check(c *Ctx) (check.State, string) {
 	if _, err := c.Host.PolicyGet("task", m.name); err == nil {
 		left = append(left, "task "+m.name+" exists")
 	}
-	if pid, err := c.Host.PolicyGet("listen", m.port); err == nil {
+	pid, err := c.Host.PolicyGet("listen", m.port)
+	switch {
+	case err == nil:
 		left = append(left, "port "+m.port+" is listening ("+pid+")")
+	case !errors.Is(err, host.ErrNotExist):
+		return check.Unknown, err.Error() // could not read the listening ports: not proof the port is closed
 	}
 	if len(left) > 0 {
 		return check.Fail, strings.Join(left, "; ")
