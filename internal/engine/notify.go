@@ -2,11 +2,14 @@ package engine
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"unicode/utf16"
 
 	"bluefire/internal/host"
 )
@@ -57,6 +60,9 @@ func DesktopNotifier(h host.Host, user string, sounds bool, dir string) func(tit
 			wav = filepath.Join(dir, "gain.wav")
 		}
 		if h.OS() == "windows" {
+			if windowsToast != nil && windowsToast(h, toastScript(title, body, wav, sounds)) {
+				return
+			}
 			h.Run("msg.exe", "*", "/TIME:8", "Bluefire: "+title+" - "+body)
 			return
 		}
@@ -80,4 +86,45 @@ func DesktopNotifier(h host.Host, user string, sounds bool, dir string) func(tit
 			}
 		}
 	}
+}
+
+// windowsToast launches a PowerShell -EncodedCommand of script, detached, in
+// the active console user's session and reports whether it started. It is set
+// by notify_windows.go and is nil elsewhere; false means "fall back to msg.exe".
+var windowsToast func(h host.Host, script string) bool
+
+// psq quotes s as a PowerShell single-quoted literal (no expansion possible).
+func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// toastScript builds the PowerShell that shows a toast (title/body XML-escaped
+// by .NET, silent so the wav is the only sound) and plays wav if sounds is on.
+// If the WinRT toast API is missing it falls back to msg.exe in that session.
+func toastScript(title, body, wav string, sounds bool) string {
+	var b strings.Builder
+	line := func(s string) { b.WriteString(s + "\n") }
+	line("$ErrorActionPreference='Stop'")
+	line("$t=" + psq(title))
+	line("$b=" + psq(body))
+	line("try{")
+	line("[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]")
+	line("[void][Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]")
+	line("$x=New-Object Windows.Data.Xml.Dom.XmlDocument")
+	line(`$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>'+[Security.SecurityElement]::Escape($t)+'</text><text>'+[Security.SecurityElement]::Escape($b)+'</text></binding></visual><audio silent="true"/></toast>')`)
+	line(`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($x))`)
+	line("}catch{ & msg.exe * /TIME:8 ('Bluefire: '+$t+' - '+$b) }")
+	if sounds {
+		line("try{ (New-Object System.Media.SoundPlayer(" + psq(wav) + ")).PlaySync() }catch{}")
+	}
+	return b.String()
+}
+
+// encodedCommand is the base64 UTF-16LE form powershell -EncodedCommand takes,
+// so no untrusted text ever touches the command line.
+func encodedCommand(script string) string {
+	u := utf16.Encode([]rune(script))
+	buf := make([]byte, 0, 2*len(u))
+	for _, c := range u {
+		buf = append(buf, byte(c), byte(c>>8))
+	}
+	return base64.StdEncoding.EncodeToString(buf)
 }
