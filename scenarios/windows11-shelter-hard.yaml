@@ -1,0 +1,138 @@
+# Hard · Windows 11 Pro intake PC. Nobody connects to it remotely, so Remote
+# Desktop is a scored REMOVAL, but the print spooler is REQUIRED (kennel cards).
+# Requirements are only in the prose; persistence is partly picked by the seed.
+bluefire: 1
+id: windows11-shelter-hard
+name: Brightwater Animal Shelter Intake Desk
+target: {os: windows, versions: ["11"]}
+difficulty: hard
+seed: 8102
+
+story:
+  company: Brightwater Animal Shelter
+  text: |
+    Every animal that arrives at Brightwater Animal Shelter is booked in on
+    this Windows 11 PC at the intake desk, and its kennel card is printed on
+    the label printer beside it. Without printing, intake stops.
+
+    The PC is only ever used at the desk; nobody needs to reach it from
+    anywhere else. A volunteer who left on bad terms had the administrator
+    password for months, and the shelter's donor list later turned up on a
+    public file-sharing site. The board wants this PC cleaned up and locked
+    down before the adoption weekend.
+
+    Staff edit the kennel-card templates in Notepad++, which must be kept up to date.
+
+you: {name: alder}
+users:
+  admins:
+    - {name: hollis, password: "Kennel#Birch74"}
+  standard: [ines, perpetua, quill, rafferty, sunniva]
+services:
+  critical: [spooler]
+business_dirs: ['C:\Intake']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  startup: {pick_from: [printer-sync.cmd, label-helper.cmd, kennelcard-update.cmd]}
+  wmi: {pick_from: [Thermal Zone Monitor, Battery Health Poller, Display Calibration Monitor]}
+  msg: {pick_from: ["donor export is in the usual place", "upload the list before sunday", "password is still on the sticky note"]}
+  ref: {hex: 6}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  ifeo: {pick_from: [sethc.exe, utilman.exe, osk.exe, Magnify.exe]}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: netauth, title: Network authentication hardening, points: 10, mode: proportional}
+
+checks:
+  - id: fq-startup
+    type: forensics.question
+    points: 7
+    params:
+      question: "A script in the all-users Startup folder runs every time anyone logs on. What is the script's file name?"
+      answers: ["${startup}"]
+  - id: fq-wmi
+    type: forensics.question
+    points: 8
+    params:
+      question: "A permanent WMI event subscription runs a command on a timer. What is the name of its event filter?"
+      answers: ["${wmi}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~quill/Documents/todo.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\Intake\kennel-log-${ref}.txt', content: "kennel log ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-quill, type: admin.unauthorized, points: 5, params: {user: quill}}
+  - {id: rafferty-blank, type: user.empty_password, points: 4, params: {user: rafferty}}
+  - {id: ines-weak, type: user.weak_password, points: 4, params: {user: ines, password: "shelter1"}}
+  - {id: task-volunteers, type: task.group, points: 4, params: {group: Volunteers, members: [perpetua, sunniva]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: teodor}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+  - {id: au-policy, type: win.audit, group: auditing, params: {subcategory: Audit Policy Change}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+
+  # Protection
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.registry, points: 5, params: {title: "Real-time protection turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection', value: DisableRealtimeMonitoring, expect: "0", plant: "1", default: "0"}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: remote-assist, type: win.remote_assistance, points: 3}
+  - {id: reg-guestauth, type: win.registry, group: netauth, params: {title: "Insecure guest logons to SMB servers allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters', value: AllowInsecureGuestAuth, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-anon, type: win.registry, group: netauth, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-llmnr, type: win.registry, group: netauth, params: {title: "LLMNR (multicast name resolution) enabled", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient', value: EnableMulticast, expect: "0", plant: "1"}}
+  - {id: reg-lastuser, type: win.registry, points: 3, params: {title: "Sign-in screen shows the last user name", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: DontDisplayLastUserName, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+
+  # Remote access nobody needs
+  - {id: no-rdp, type: service.prohibited, points: 5, params: {service: rdp}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+
+  # What the volunteer left behind
+  - {id: bd-startup, type: win.startup_file, points: 6, params: {name: "${startup}"}, after: [fq-startup], early_penalty: 3}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}, after: [fq-wmi], early_penalty: 3}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: task}}
+  - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: "${ifeo}"}}
+  - {id: open-acl, type: win.acl, points: 4, params: {path: 'C:\Intake\Medical'}}
+  - {id: rm-donors, type: file.prohibited, points: 5, params: {path: "~ines/Downloads/donor-list.csv", kind: pii}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~sunniva/Videos/funny-cats.mp4"}}
+  - {id: keep-video, type: file.required, points: -6, params: {path: 'C:\Intake\adoption-day-promo.mp4'}}
+  - {id: old-app, type: program.outdated, points: 6, params: {name: "Notepad++", min_version: "8.6", installer: "npp.7.9.5.Installer.x64"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: persistence
+    pick: 1
+    from:
+      - {id: bd-run, type: win.run_key, points: 6, params: {name: KennelCardUpdater}}
+      - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: PrinterDriverRefresh}}
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

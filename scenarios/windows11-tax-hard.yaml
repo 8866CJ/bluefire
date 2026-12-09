@@ -1,0 +1,138 @@
+# Hard · Windows 11 Pro office PC. Remote Desktop and file sharing are REQUIRED
+# (the owner works from home, staff open client folders over the network).
+# Every requirement is in the prose; several persistence tricks and chained checks.
+bluefire: 1
+id: windows11-tax-hard
+name: Fernhollow Tax & Bookkeeping Front Office
+target: {os: windows, versions: ["11"]}
+difficulty: hard
+seed: 8101
+
+story:
+  company: Fernhollow Tax & Bookkeeping
+  text: |
+    Fernhollow Tax & Bookkeeping is a six-person practice in the middle of
+    filing season. This Windows 11 PC sits in the front office and holds every
+    client's folder. The practice owner, Maren, works from home most evenings
+    and connects to it with Remote Desktop; the preparers open client folders
+    from their own laptops over the office network.
+
+    Last week the practice let its IT contractor go after a client's refund was
+    redirected to an unknown bank account. Nobody is sure what the contractor
+    left behind. Secure the PC without interrupting the practice: the preparers
+    cannot afford to lose a single client file this close to the deadline.
+
+    The preparers use Firefox to reach the IRS and state e-file portals, so it must be kept up to date. The owner also plays recorded client calls in VLC media player, which the practice needs.
+
+you: {name: juniper}
+users:
+  admins:
+    - {name: maren, password: "Ledger#Willow58"}
+    - {name: osric, password: "Quill!Harbor36"}
+  standard: [bettany, cal, dorrit, emeric, fen]
+services:
+  critical: [rdp, smb]
+business_dirs: ['C:\ClientFiles']
+software:
+  required: [VLC]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  task: {pick_from: [OneDriveReportingTask-S1, AdobeAcrobatSyncHelper, EdgeUpdateTaskMachineUA2]}
+  runkey: {pick_from: [RealtekAudioHelper, IntelGraphicsTray, SecurityHealthTray2]}
+  share: {pick_from: [Payroll$, Scans$, Archive2023$]}
+  msg: {pick_from: ["the new routing number goes live friday", "send the refund change form to my gmail", "do not tell maren about the second account"]}
+  ref: {hex: 6}
+  svc: {pick_from: [WinUpdateHelper, PrintSpoolerAssist, DriverSyncSvc, DeviceMetadataSvc]}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [NetAdapterHealthCheck, DiagnosticsPolicyRefresh, TimeSyncProbe]}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+
+checks:
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script as SYSTEM at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - id: fq-share
+    type: forensics.question
+    points: 6
+    params:
+      question: "One folder on this PC is shared with Everyone: Full Control. What is the share name?"
+      answers: ["${share}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~osric/Documents/handover-notes.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\ClientFiles\efile-batch-${ref}.csv', content: "efile batch ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-cal, type: admin.unauthorized, points: 5, params: {user: cal}}
+  - {id: dorrit-blank, type: user.empty_password, points: 4, params: {user: dorrit}}
+  - {id: emeric-weak, type: user.weak_password, points: 4, params: {user: emeric, password: "Password1"}}
+  - {id: task-preparers, type: task.group, points: 4, params: {group: Preparers, members: [bettany, cal, fen]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: gwendolyn}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: fen}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-groups, type: win.audit, group: auditing, params: {subcategory: Security Group Management}}
+  - {id: au-lockout, type: win.audit, group: auditing, params: {subcategory: Account Lockout, expect: "~Failure"}}
+
+  # Protection
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.registry, points: 5, params: {title: "Real-time protection turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection', value: DisableRealtimeMonitoring, expect: "0", plant: "1", default: "0"}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: remote-assist, type: win.remote_assistance, points: 3}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-lmhash, type: win.registry, points: 3, params: {title: "LM password hashes are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-autorun, type: win.registry, points: 3, params: {title: "AutoRun allowed on all drives", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', value: NoDriveTypeAutoRun, expect: "255", plant: "145", default: "145"}}
+
+  # What the contractor left behind
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}, after: [fq-task], early_penalty: 3}
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "Display Color Calibration"}}
+  - {id: bd-svc, type: win.service_backdoor, points: 6, params: {name: "${svc}"}}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}}
+  - {id: open-share, type: win.share, points: 5, params: {name: "${share}", path: 'C:\Shared\Old'}, after: [fq-share], early_penalty: 3}
+  - {id: open-acl, type: win.acl, points: 4, params: {path: 'C:\ClientFiles\Archive'}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-upnp, type: service.prohibited, points: 3, params: {service: upnp}}
+  - {id: rm-logins, type: file.prohibited, points: 4, params: {path: "~cal/Desktop/irs-portal-logins.txt", kind: passwords}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~bettany/Music/beach-mix.mp3"}}
+  - {id: keep-call, type: file.required, points: -6, params: {path: 'C:\ClientFiles\intake-call-recording.mp3'}}
+  - {id: old-app, type: program.outdated, points: 7, params: {name: "Firefox", min_version: "128.0", installer: "Firefox Setup 102.15.0esr"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

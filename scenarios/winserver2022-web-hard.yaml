@@ -1,0 +1,145 @@
+# Hard · Windows Server 2022 public web + FTP server. IIS, the FTP service and
+# Remote Desktop are REQUIRED; anonymous FTP and directory browsing are scored.
+# Base image needs the IIS role with the FTP Server role service installed.
+bluefire: 1
+id: winserver2022-web-hard
+name: Harrowgate Transit Authority Web Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8201
+
+story:
+  company: Harrowgate Transit Authority
+  text: |
+    Harrowgate Transit Authority publishes its bus timetables and service
+    alerts on a public website hosted in IIS on this Windows Server. The
+    scheduling contractor uploads new timetables over FTP using a named
+    account; nobody else should be able to reach the FTP site. The two
+    administrators look after the server over Remote Desktop.
+
+    On Monday a fake service alert appeared on the website telling riders that
+    all routes were suspended. The site was put right by hand, but nobody knows
+    how the attacker got in or what else they changed. Find out, and secure
+    the server without taking the public site offline.
+
+    The administrators use 7-Zip to unpack timetable uploads, so it must be kept up to date.
+
+you: {name: bramble}
+users:
+  admins:
+    - {name: idony, password: "Route#Thistle63"}
+    - {name: lucan, password: "Depot!Ember29"}
+  standard: [agathe, corwin, elspeth, jory]
+services:
+  critical: [iis, ftp, rdp]
+business_dirs: ['C:\inetpub\wwwroot']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  task: {pick_from: [IISLogRotateHelper, W3SVCHealthProbe, TimetableSyncAgent]}
+  wmi: {pick_from: [Disk Usage Sampler, NTP Drift Monitor, Event Log Compactor]}
+  ref: {hex: 6}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [NetAdapterHealthCheck, DiagnosticsPolicyRefresh, TimeSyncProbe]}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: lsa, title: Credential protection, points: 12, mode: proportional}
+
+checks:
+  - id: fq-intruder
+    type: forensics.question
+    points: 7
+    params:
+      question: "The attacker created a local account to get back in. What is that account's name?"
+      answers: ["${intruder}"]
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script as SYSTEM at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - id: fq-wmi
+    type: forensics.question
+    points: 8
+    params:
+      question: "A permanent WMI event subscription runs a command on a timer. What is the name of its event filter?"
+      answers: ["${wmi}"]
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\inetpub\wwwroot\alerts\alert-${ref}.txt', content: "service alert ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}, after: [fq-intruder], early_penalty: 3}
+  - {id: demote-jory, type: admin.unauthorized, points: 5, params: {user: jory}}
+  - {id: corwin-blank, type: user.empty_password, points: 4, params: {user: corwin}}
+  - {id: elspeth-weak, type: user.weak_password, points: 4, params: {user: elspeth, password: "Summer2025"}}
+  - {id: task-webteam, type: task.group, points: 4, params: {group: WebPublishers, members: [agathe, elspeth]}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: agathe}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-special, type: win.audit, group: auditing, params: {subcategory: Special Logon, expect: "~Success"}}
+
+  # Web and FTP
+  - {id: iis-browse, type: win.iis, points: 6, params: {setting: directory_browsing}}
+  - {id: ftp-anon, type: win.iis, points: 6, params: {setting: ftp_anonymous}}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: smb1, type: win.smb1, points: 5}
+  - {id: open-acl, type: win.acl, points: 5, params: {path: 'C:\inetpub\wwwroot\alerts'}}
+  - {id: keep-video, type: file.required, points: -6, params: {path: 'C:\inetpub\wwwroot\media\how-to-ride.mp4'}}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: reg-wdigest, type: win.registry, group: lsa, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-lmhash, type: win.registry, group: lsa, params: {title: "LM password hashes are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-ntlm, type: win.registry, group: lsa, params: {title: "LAN Manager authentication level allows LM/NTLMv1", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: LmCompatibilityLevel, expect: "5", plant: "1", default: "3"}}
+  - {id: reg-anonsam, type: win.registry, group: lsa, params: {title: "Anonymous enumeration of SAM accounts allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymousSAM, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+
+  # Attacker persistence
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}, after: [fq-task], early_penalty: 3}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}, after: [fq-wmi], early_penalty: 3}
+  - {id: bd-tool, type: win.renamed_tool, points: 5, params: {name: "${tool}", via: run_key}}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}}
+  - {id: no-spooler, type: service.prohibited, points: 4, params: {service: spooler}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~jory/Desktop/ftp-accounts.txt", kind: passwords}}
+  - {id: old-app, type: program.outdated, points: 6, params: {name: "7-Zip", min_version: "24.08", installer: "7z1900-x64"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: persistence
+    pick: 2
+    from:
+      - {id: bd-run, type: win.run_key, points: 6, params: {name: W3SVCMonitor}}
+      - {id: bd-startup, type: win.startup_file, points: 6, params: {name: iis-warmup.cmd}}
+      - {id: bd-share, type: win.share, points: 5, params: {name: "wwwroot$", path: 'C:\inetpub\upload'}}
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}
