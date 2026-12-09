@@ -1,5 +1,7 @@
 package host
 
+import "strings"
+
 // NewFakeWindows returns a fake Windows 10/11 or Server machine.
 func NewFakeWindows(server bool) *Fake {
 	f := newFake("windows", Distro{ID: "windows", Version: "10.0.19045", Server: server})
@@ -36,8 +38,56 @@ func NewFakeWindows(server bool) *Fake {
 	f.PolicySet("iis", "ftpAnonymous", "false")
 	f.pkgs["mozilla firefox"] = "1.0"
 	ok := func(*Fake, []string) (string, int) { return "", 0 }
-	for _, c := range []string{"sc.exe", "msg.exe", "wevtutil.exe"} {
+	for _, c := range []string{"msg.exe", "wevtutil.exe"} {
 		f.Cmds[c] = ok
 	}
+	f.Cmds["sc.exe"] = fakeSC
+	f.Cmds["reg.exe"] = fakeReg
 	return f
+}
+
+// fakeSC understands `sc.exe create <name> binPath= .. start= .. [DisplayName= ..]` and `sc.exe delete <name>`.
+func fakeSC(f *Fake, a []string) (string, int) {
+	if len(a) < 2 {
+		return "", 0
+	}
+	k := f.skey(a[1])
+	switch strings.ToLower(a[0]) {
+	case "create":
+		if _, ok := f.svcs[k]; ok {
+			return "[SC] CreateService FAILED 1073: The specified service already exists.", 1073
+		}
+		st := Manual
+		for i := 2; i+1 < len(a); i++ {
+			if strings.EqualFold(a[i], "start=") {
+				switch a[i+1] {
+				case "auto":
+					st = Auto
+				case "disabled":
+					st = Disabled
+				}
+			}
+		}
+		f.svcs[k] = &Service{Exists: true, Startup: st}
+	case "delete":
+		if _, ok := f.svcs[k]; !ok {
+			return "[SC] OpenService FAILED 1060", 1060
+		}
+		delete(f.svcs, k)
+	}
+	return "", 0
+}
+
+// fakeReg answers `reg.exe query <key>`: success if the key holds any value.
+func fakeReg(f *Fake, a []string) (string, int) {
+	if len(a) >= 2 && strings.EqualFold(a[0], "query") {
+		p := strings.ToLower(a[1])
+		for k := range f.reg {
+			if kk := k[:strings.Index(k, "\x00")]; kk == p || strings.HasPrefix(kk, p+`\`) {
+				return "", 0
+			}
+		}
+		return "", 1
+	}
+	return "", 0
 }
