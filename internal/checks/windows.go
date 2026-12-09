@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"errors"
 	"strings"
 
 	"bluefire/internal/check"
@@ -17,12 +18,21 @@ type polModule struct {
 }
 
 func (m *polModule) get(h host.Host) (string, bool) {
+	v, ok, _ := m.read(h)
+	return v, ok
+}
+
+// read is get plus the read error; a non-ErrNotExist error (Defender busy,
+// appcmd failing) means "could not look", not "not set".
+func (m *polModule) read(h host.Host) (string, bool, error) {
 	if m.regName != "" {
-		v, ok, _ := h.RegGet(m.key, m.regName)
-		return v, ok
+		return h.RegGet(m.key, m.regName)
 	}
 	v, err := h.PolicyGet(m.domain, m.key)
-	return v, err == nil
+	if err != nil && !errors.Is(err, host.ErrNotExist) {
+		return "", false, err
+	}
+	return v, err == nil, nil
 }
 func (m *polModule) set(h host.Host, v string) error {
 	if m.regName != "" {
@@ -51,7 +61,10 @@ func (m *polModule) Inject(c *Ctx) error {
 	return m.set(c.Host, m.plant)
 }
 func (m *polModule) Check(c *Ctx) (check.State, string) {
-	v, ok := m.get(c.Host)
+	v, ok, err := m.read(c.Host)
+	if err != nil {
+		return check.Unknown, m.where() + ": " + err.Error()
+	}
 	if !ok {
 		if m.def == "" {
 			return check.Fail, m.where() + " is not set"
