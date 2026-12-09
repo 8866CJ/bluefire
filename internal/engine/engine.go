@@ -141,7 +141,7 @@ func (e *Engine) Tick() *Report {
 	defer e.mu.Unlock()
 	s, key := e.state, seal.MACKey(e.secret, "state")
 	now := e.Clock.Wall()
-	e.timeChecks(now)
+	e.timeChecks(now, true)
 	e.integrity(now)
 
 	// 1. Evaluate every check; an Unknown result keeps the last known state.
@@ -250,6 +250,9 @@ func (e *Engine) Tick() *Report {
 			s.History = s.History[len(s.History)-2000:]
 		}
 	}
+	// Count the pass itself as running time and restart the stop timer from its end: on Windows a
+	// pass can take minutes, and that must not look like a stopped engine at the next tick.
+	e.timeChecks(e.Clock.Wall(), false)
 	if err := s.save(e.Paths.State, key); err != nil {
 		s.flag("state-write", "could not save score state: "+err.Error(), now)
 	}
@@ -269,9 +272,9 @@ func (e *Engine) Tick() *Report {
 	return r
 }
 
-// timeChecks advances the image clock from monotonic time and looks for a
+// timeChecks advances the image clock from monotonic time and, when detect is set, looks for a
 // stopped engine, a rolled-back clock, or a time jump (live snapshot revert).
-func (e *Engine) timeChecks(now time.Time) {
+func (e *Engine) timeChecks(now time.Time, detect bool) {
 	s := e.state
 	boot := int64(e.Clock.SinceBoot() / time.Second)
 	active := int64(e.Clock.Active() / time.Second)
@@ -290,6 +293,9 @@ func (e *Engine) timeChecks(now time.Time) {
 			dRun = d
 		}
 		s.Elapsed += dRun
+		if !detect {
+			return
+		}
 		limit := int64(3*e.interval()/time.Second) + 30
 		if dRun > limit {
 			detail := fmt.Sprintf("no scoring pass ran for %s while the system was up", time.Duration(dRun)*time.Second)
@@ -310,7 +316,7 @@ func (e *Engine) timeChecks(now time.Time) {
 	// A different boot: count the uptime of the new boot, and make sure the
 	// wall clock did not go backwards across the reboot.
 	s.Elapsed += boot
-	if dWall < -30 {
+	if detect && dWall < -30 {
 		s.flag("clock-rollback", fmt.Sprintf("after a reboot the system clock is %s earlier than before", time.Duration(-dWall)*time.Second), now)
 	}
 }

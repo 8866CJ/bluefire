@@ -338,3 +338,39 @@ func TestLastDoesNotWaitForScoringPass(t *testing.T) {
 		t.Fatal("Last blocked while a scoring pass held the lock")
 	}
 }
+
+// slowMod is a check whose evaluation takes d of clock time (Windows checks each start PowerShell).
+type slowMod struct {
+	clk *testClock
+	d   time.Duration
+}
+
+func (m slowMod) Describe() check.Desc  { return check.Desc{Title: "slow"} }
+func (m slowMod) Inject(*check.Ctx) error { return nil }
+func (m slowMod) Revert(*check.Ctx) error { return nil }
+func (m slowMod) Check(*check.Ctx) (check.State, string) {
+	m.clk.step(m.d)
+	return check.Pass, "slow"
+}
+
+// A pass longer than the stop limit (3 intervals + 30 s) is the engine working, not stopped.
+func TestSlowPassIsNotAStoppedEngine(t *testing.T) {
+	b := &seal.Bundle{Checks: []scenario.CheckDef{flag("a", 5)}}
+	b.Engine.StopPenalty = 8
+	e, _, clk := newEngine(t, b)
+	e.mods["a"] = slowMod{clk, 4 * time.Minute}
+	e.Tick()
+	for i := 0; i < 3; i++ {
+		clk.step(time.Minute)
+		if r := e.Tick(); flags(r) != "" || r.Penalties != 0 {
+			t.Fatalf("pass %d: slow passes raised %q, penalties %d", i+2, flags(r), r.Penalties)
+		}
+	}
+	if r := e.Last(); r.Elapsed != 4*(4*60)+3*60 {
+		t.Errorf("elapsed %d: pass time must count as running time", r.Elapsed)
+	}
+	clk.step(10 * time.Minute) // a real stop still counts
+	if r := e.Tick(); flags(r) != "engine-stopped" || r.Penalties != -8 {
+		t.Fatalf("real stop: flags=%q penalties=%d", flags(r), r.Penalties)
+	}
+}
