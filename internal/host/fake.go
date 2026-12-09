@@ -590,3 +590,6 @@ func (f *Fake) SetHash(user, hash string) error {
 	}
 	return nil
 }
+
+// SetPkgVersion sets the version of an installed package (tests simulate an upgrade with it).
+func (f *Fake) SetPkgVersion(name, ver string) { f.pkgs[strings.ToLower(name)] = ver }
