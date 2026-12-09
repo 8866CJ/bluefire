@@ -114,6 +114,10 @@ func (s *State) event(key []byte, e Event) {
 // in it would otherwise give answers away.
 func loadState(path string, key []byte) (s *State, tampered bool) {
 	b, err := os.ReadFile(path)
+	for i := 0; i < 3 && err != nil && !os.IsNotExist(err); i++ { // a scanner may hold the file for a moment
+		time.Sleep(100 * time.Millisecond)
+		b, err = os.ReadFile(path)
+	}
 	if err != nil {
 		return newState(), false
 	}

@@ -159,3 +159,22 @@ An outside review of the finished code (28 findings) led to these changes:
 - **Last report without the lock:** the control page and `/api/report` read the last report through an atomic pointer. A pass holds the engine lock for its whole run, which on Windows 11 took about the whole interval, so the page never answered.
 - **A slow pass is not a stopped engine:** the clock bookkeeping also runs at the end of a pass, so stop detection measures only the gap between passes. Before this, a 58-check Windows 11 pass (3m45s) was fined as a stopped engine on every tick.
 - **`engine.start_button`:** the round clock (`Elapsed`) stands still until the competitor presses Start round on `/start`; time counts from the press, not from the next pass. Pressing returns at once (an atomic, not the lock). On Windows a Run-key launcher opens `/start` in Edge kiosk mode at each logon until the round runs. It is a soft gate: Alt+F4 or Ctrl+Alt+Del get past it, which is acceptable for practice.
+
+## D38. Tamper flags that fire on legitimate use
+Teams copy the same image to their own machines, so hardware, MAC, time zone and clock differences must not look like tampering. Flags stay informational (only the stop penalty changes the score).
+
+| Situation | Flags before | Now |
+|---|---|---|
+| Built image first booted on another machine, clock hours or days off | none (first pass compares nothing); but a Windows boot id that moved with the clock counted the whole uptime again | none |
+| Wrong host clock at boot, time sync steps it back or forward a minute later | `clock-rollback` / `time-jump`; on Windows also a phantom reboot (boot time moves with the clock) that double-counted uptime | none: steps in the first 10 minutes of uptime are ignored |
+| VM paused or resumed, wall clock catches up | `time-jump` above 2 minutes | none up to 5 minutes; longer looks like a snapshot revert and is flagged |
+| Reboot mid-round, RTC behind the last pass | `clock-rollback` at once | judged again after the first 10 minutes: only a clock that stays behind is flagged |
+| Windows Fast Startup (boot id and counters unreliable, engine restarted) | possible `engine-stopped`/`time-jump`, whole uptime added to round time | counters going backwards mean a new boot; a restarted engine does not flag forward wall drift; elapsed uses suspend-free time |
+| Disk copied to another host between boots | `clock-rollback` if the new host's clock is behind | as the reboot row |
+| Engine binary briefly locked by a scanner | `integrity` at once | needs 3 failed passes in a row (a missing or changed file is still immediate) |
+| Power loss right after the first pass | anchor existed without state: false `state-tamper` | anchor is written after the state file; state read retries on a locked file |
+| Engine stopped, running clock set back, live snapshot revert, state deleted or edited, binary replaced | flagged | still flagged (tests in `engine_tamper_test.go`) |
+
+- **Windows boot id is constant** (`"win"`): the kernel boot time moves when the clock is stepped and Fast Startup keeps it, so a reboot is recognised only by the uptime counters going backwards. A reboot is missed only if the new boot already ran longer than the last pass saw, which the engine's start at boot rules out.
+- **Accepted gaps:** setting the clock back within 10 minutes of boot, and a snapshot revert shorter than 5 minutes, go unflagged. Neither gains more than those minutes, because round time comes from monotonic counters only.
+- **Unverified on real VMs:** that the unbiased interrupt time excludes the Fast Startup shutdown, and the size of the VMware Tools / w32time step.
