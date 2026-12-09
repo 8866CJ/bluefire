@@ -544,13 +544,7 @@ func (w *Windows) PkgInstall(names ...string) error {
 		if w.MSICache == "" {
 			return fmt.Errorf("cannot install %q: set packages.msi_cache to a directory holding its installer", n)
 		}
-		var inst string
-		for _, pat := range []string{n + "*.msi", "*" + n + "*.msi", n + "*.exe", "*" + n + "*.exe"} {
-			if m, _ := filepath.Glob(filepath.Join(w.MSICache, pat)); len(m) > 0 {
-				inst = m[0]
-				break
-			}
-		}
+		inst := FindInstaller(w.MSICache, n)
 		switch {
 		case inst == "":
 			return fmt.Errorf("no installer matching %q in %s", n, w.MSICache)
