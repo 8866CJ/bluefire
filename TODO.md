@@ -22,10 +22,14 @@ CyberPatriot's name, branding or images (Bluefire is not affiliated with any com
 
 - [ ] **Time limit is enforced.** `time_limit` is only shown today. At the limit: stop awarding new points (the score
       freezes as it was), show "time is up" on the report and the start page, notify at 30 and 5 minutes left.
-- [ ] **Team ID before Start.** The start page asks for the team ID and will not start the round without one
-      (today it is optional, on the control page). Validate a format (e.g. `NN-NNNN`) configurable per round.
-- [ ] **Several images, one round.** A round = 2-3 images (Windows, Server, Linux) for one team with one shared clock:
-      the LAN scoreboard sums them per team and starts every image's clock from one Start (or the first one).
+- [ ] **Solo practice stays the default.** Everything team-related below is opt-in per scenario or per round, e.g.
+      `engine: {team_id: off | optional | required}` (default `off`: no team box, no scoreboard, just Start round and
+      the clock). A solo run must never be blocked or nagged by team features.
+- [ ] **Team ID before Start (opt-in, `team_id: required`).** The start page asks for the team ID and will not start
+      the round without one. Validate a format (e.g. `NN-NNNN`) configurable per round. `optional` = today's box.
+- [ ] **Several images, one round (opt-in).** A round = 2-3 images (Windows, Server, Linux) for one team with one
+      shared clock: the LAN scoreboard sums them per team and starts every image's clock from one Start. Solo
+      equivalent: each image stands alone with its own Start, as now.
 - [ ] **Score report like a competition's:** "x out of y scored vulnerabilities", penalties listed, time remaining,
       last-update time, and a "connection to scoreboard" line; nothing about unfound items until found (as now).
 - [ ] **Windows gain/loss notifications** as toast + sound (Linux has sounds; Windows only `msg.exe` popups today).
