@@ -424,9 +424,35 @@ func (f *Fake) AddService(name, startup string, active bool) {
 	f.svcs[f.skey(name)] = &Service{Exists: true, Startup: startup, Active: active}
 }
 
+// fakeWinInstallers: what the practice installers in installers/ register as on real Windows (display name,
+// version), so the Windows fake looks them up the way host.Windows does: by part of the display name.
+var fakeWinInstallers = map[string][2]string{
+	"7z1900-x64":                {"7-Zip 19.00 (x64 edition)", "19.00.00.0"},
+	"npp.7.9.5.installer.x64":   {"Notepad++ (64-bit x64)", "7.9.5"},
+	"firefox setup 102.15.0esr": {"Mozilla Firefox ESR (x64 en-US)", "102.15.0"},
+	"vlc-3.0.11-win64":          {"VLC media player", "3.0.11"},
+}
+
+// winMatches lists installed package keys the way host.Windows matches programs: display name contains name.
+func (f *Fake) winMatches(name string) []string {
+	var ks []string
+	for k := range f.pkgs {
+		if strings.Contains(k, strings.ToLower(name)) {
+			ks = append(ks, k)
+		}
+	}
+	sort.Strings(ks)
+	return ks
+}
+
 func (f *Fake) Package(name string) (bool, string, error) {
-	v, ok := f.pkgs[strings.ToLower(name)]
-	return ok, v, nil
+	if v, ok := f.pkgs[strings.ToLower(name)]; ok || f.os != "windows" {
+		return ok, v, nil
+	}
+	if ks := f.winMatches(name); len(ks) > 0 {
+		return true, f.pkgs[ks[0]], nil
+	}
+	return false, "", nil
 }
 
 func (f *Fake) PkgInstall(names ...string) error {
@@ -435,7 +461,11 @@ func (f *Fake) PkgInstall(names ...string) error {
 		if !known && f.os == "linux" && !strings.HasPrefix(n, "bf-") {
 			// Unknown packages still install on the fake; they just bring nothing.
 		}
-		f.pkgs[strings.ToLower(n)] = "1.0"
+		if w, ok := fakeWinInstallers[strings.ToLower(n)]; ok && f.os == "windows" {
+			f.pkgs[strings.ToLower(w[0])] = w[1] // registered under its display name, like the real installer
+		} else {
+			f.pkgs[strings.ToLower(n)] = "1.0"
+		}
 		for _, s := range c.Services {
 			if _, ok := f.svcs[f.skey(s)]; !ok {
 				f.AddService(s, Auto, true)
@@ -457,6 +487,11 @@ func (f *Fake) PkgInstall(names ...string) error {
 func (f *Fake) PkgRemove(names ...string) error {
 	for _, n := range names {
 		delete(f.pkgs, strings.ToLower(n))
+		if f.os == "windows" { // host.Windows removes every program whose display name contains n
+			for _, k := range f.winMatches(n) {
+				delete(f.pkgs, k)
+			}
+		}
 		for _, s := range f.Catalog[n].Services {
 			delete(f.svcs, f.skey(s))
 		}
