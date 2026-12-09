@@ -318,3 +318,23 @@ func TestSealRoundTrip(t *testing.T) {
 		t.Fatal("answer matching")
 	}
 }
+
+// The control page reads Last() while a scoring pass holds mu; on Windows a pass can
+// take the whole interval, so Last() must never wait for it.
+func TestLastDoesNotWaitForScoringPass(t *testing.T) {
+	e := &Engine{}
+	r := &Report{}
+	e.last.Store(r)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	got := make(chan *Report, 1)
+	go func() { got <- e.Last() }()
+	select {
+	case g := <-got:
+		if g != r {
+			t.Fatal("Last returned the wrong report")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Last blocked while a scoring pass held the lock")
+	}
+}

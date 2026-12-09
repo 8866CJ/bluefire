@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bluefire/internal/check"
@@ -65,7 +66,7 @@ type Engine struct {
 	state  *State
 	descs  map[string]check.Desc
 	mods   map[string]check.Module
-	last   *Report
+	last   atomic.Pointer[Report] // read without mu: a scoring pass holds mu for its whole run
 }
 
 // Open loads the sealed bundle and state from an installed image.
@@ -253,7 +254,7 @@ func (e *Engine) Tick() *Report {
 		s.flag("state-write", "could not save score state: "+err.Error(), now)
 	}
 	r := e.report(awards, tot, now)
-	e.last = r
+	e.last.Store(r)
 	if err := writeAtomic(e.Paths.Report, []byte(r.HTML(false)), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, "bluefire-engine: writing report:", err)
 	}
@@ -357,11 +358,7 @@ func (e *Engine) SetTeam(team string) {
 }
 
 // Last returns the most recent report (nil before the first tick).
-func (e *Engine) Last() *Report {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.last
-}
+func (e *Engine) Last() *Report { return e.last.Load() }
 
 // SetBoard records the scoreboard connection status shown on the next report.
 func (e *Engine) SetBoard(status string) {
