@@ -148,6 +148,9 @@ func (e *Engine) Tick() *Report {
 	defer e.mu.Unlock()
 	s, key := e.state, seal.MACKey(e.secret, "state")
 	now := e.Clock.Wall()
+	if p, ok := e.Host.(interface{ BeginPass() }); ok {
+		p.BeginPass() // one answer per system query per pass (Windows: one PowerShell start each)
+	}
 	e.timeChecks(now, true)
 	e.integrity(now)
 

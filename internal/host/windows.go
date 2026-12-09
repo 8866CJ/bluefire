@@ -36,9 +36,39 @@ type Windows struct {
 	secAt    time.Time
 	audCache map[string]string
 	audAt    time.Time
+
+	// Scoring-pass cache: query output by script, kept from BeginPass to the next BeginPass.
+	// nil outside the engine (builds and selftest change the system and must always read it live).
+	pmu  sync.Mutex
+	pass map[string]psResult
+}
+
+type psResult struct {
+	out string
+	err error
 }
 
 func Local() Host { return &Windows{} }
+
+// BeginPass starts a scoring pass: every distinct PowerShell query (users, groups, programs,
+// features, Defender) and the secedit/auditpol exports then run once per pass instead of once
+// per check. Checks only read, so nothing in a pass can make the cached answers stale; a change a
+// competitor makes during a pass is seen by the next one. Each query costs a PowerShell start
+// (1-5 s on a Windows 11 VM), and a 58-check scenario ran about forty of them per pass.
+func (w *Windows) BeginPass() {
+	w.pmu.Lock()
+	w.pass = map[string]psResult{}
+	w.pmu.Unlock()
+	w.mu.Lock()
+	w.secCache, w.audCache = nil, nil
+	w.mu.Unlock()
+}
+
+func (w *Windows) inPass() bool {
+	w.pmu.Lock()
+	defer w.pmu.Unlock()
+	return w.pass != nil
+}
 
 func (w *Windows) SetPkgCache(dir string) { w.MSICache = dir }
 func (w *Windows) OS() string             { return "windows" }
@@ -163,6 +193,22 @@ func (w *Windows) must(name string, args ...string) error {
 
 // ps runs a PowerShell script and returns its trimmed output.
 func (w *Windows) ps(script string) (string, error) {
+	w.pmu.Lock()
+	if r, ok := w.pass[script]; ok { // errors too: a query that timed out must not cost 90 s per check
+		w.pmu.Unlock()
+		return r.out, r.err
+	}
+	w.pmu.Unlock()
+	out, err := w.runPS(script)
+	w.pmu.Lock()
+	if w.pass != nil {
+		w.pass[script] = psResult{out, err}
+	}
+	w.pmu.Unlock()
+	return out, err
+}
+
+func (w *Windows) runPS(script string) (string, error) {
 	out, code, err := w.Run("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
 		"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; "+script)
 	if err != nil {
@@ -553,9 +599,10 @@ func (w *Windows) PkgRemove(names ...string) error {
 }
 
 func (w *Windows) secpol() (map[string]string, error) {
+	pass := w.inPass()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.secCache != nil && time.Since(w.secAt) < 5*time.Second {
+	if w.secCache != nil && (pass || time.Since(w.secAt) < 5*time.Second) {
 		return w.secCache, nil
 	}
 	tmp := filepath.Join(os.TempDir(), "bf-sec-"+strconv.Itoa(os.Getpid())+".inf")
@@ -572,9 +619,10 @@ func (w *Windows) secpol() (map[string]string, error) {
 }
 
 func (w *Windows) audit() (map[string]string, error) {
+	pass := w.inPass()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.audCache != nil && time.Since(w.audAt) < 5*time.Second {
+	if w.audCache != nil && (pass || time.Since(w.audAt) < 5*time.Second) {
 		return w.audCache, nil
 	}
 	out, code, err := w.Run("auditpol.exe", "/get", "/category:*", "/r")
