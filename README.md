@@ -69,7 +69,7 @@ make test
 ## 3. Pick or write a scenario
 
 A scenario is one YAML file: who the authorized users are, which services are
-required, and which checks to plant. Seven ready-made ones are included:
+required, and which checks to plant. Eleven ready-made ones are included:
 
 ```bash
 dist/linux/bluefire examples
@@ -82,7 +82,11 @@ mint22-ftp-hard.yaml         mint            hard     43 checks, max 161
 ubuntu2204-easy.yaml         ubuntu          easy     21 checks, max  66
 ubuntu2404-medium.yaml       ubuntu          medium   44 checks, max 126
 windows11-easy.yaml          windows         easy     24 checks, max  75
+windows11-shelter-hard.yaml  windows         hard     60 checks, max 206
+windows11-tax-hard.yaml      windows         hard     64 checks, max 209
+winserver2022-files-hard.yaml windows-server hard     68 checks, max 218
 winserver2022-medium.yaml    windows-server  medium   37 checks, max 124
+winserver2022-web-hard.yaml  windows-server  hard     62 checks, max 211
 ```
 
 They are in the `scenarios/` folder. **Open the one you want and change
@@ -228,7 +232,9 @@ Give each team a copy of the image. When they boot it and log in:
   `start_button: true`). A configured `scoreboard` implies `optional`, because
   the scoreboard needs a team to report under.
 * Desktop notifications announce points gained and lost (sounds are optional,
-  set `engine.sounds: true` in the scenario).
+  set `engine.sounds: true` in the scenario). On Windows the notification is a
+  toast shown in the logged-on user's session (with the sound if enabled); if
+  that is not possible it falls back to a `msg.exe` popup.
 
 Scoring rules competitors should know:
 

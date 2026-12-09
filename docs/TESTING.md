@@ -12,6 +12,8 @@
 | Windows registry API | Wine, `bluefire.exe selftest --no-accounts --only win.…` | the registry-backed Windows checks against a real Win32 registry implementation |
 | Real Windows | CI job `windows` (Server 2022): `selftest` and `test/windows/e2e.ps1`; `test/vm/windows/Vagrantfile` | every Windows check module's lifecycle and a full image build end to end |
 
+The doc goldens in `internal/docs/testdata` are pinned to LF by `.gitattributes`, so `internal/docs` passes on Windows checkouts with `core.autocrlf=true`.
+
 The lifecycle harness (`internal/check/harness.go`) runs, for every fixture of
 every type:
 

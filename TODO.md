@@ -13,6 +13,7 @@ CyberPatriot's name, branding or images (Bluefire is not affiliated with any com
       `win.listener` (PowerShell TcpListener on a port).
 - [x] Game folders (`file.prohibited` under `C:\Games\…` and `C:\Program Files\…`), VLC as required software,
       seeded names (`vars: pick_from`) in the four `*-hard` Windows scenarios.
+- [x] Unknown on a policy read error (not-fixed only for ErrNotExist, D39); `msi_cache` installers found case-insensitively.
 - [x] Engine: start gate (`engine.start_button`), per-pass query cache, slow pass is not an engine stop.
 - [ ] Verify on a VM: silent installs of all four installers during the build; Defender lets noop.exe into System32;
       the listener task starts at boot; Firefox ESR -> release upgrade is seen by `program.outdated`
@@ -20,21 +21,21 @@ CyberPatriot's name, branding or images (Bluefire is not affiliated with any com
 
 ## Realism: round mechanics
 
-- [ ] **Time limit is enforced.** `time_limit` is only shown today. At the limit: stop awarding new points (the score
+- [x] **Time limit is enforced.** `time_limit` is only shown today. At the limit: stop awarding new points (the score
       freezes as it was), show "time is up" on the report and the start page, notify at 30 and 5 minutes left.
-- [ ] **Solo practice stays the default.** Everything team-related below is opt-in per scenario or per round, e.g.
+- [x] **Solo practice stays the default.** Everything team-related below is opt-in per scenario or per round, e.g.
       `engine: {team_id: off | optional | required}` (default `off`: no team box, no scoreboard, just Start round and
       the clock). A solo run must never be blocked or nagged by team features.
-- [ ] **Team ID before Start (opt-in, `team_id: required`).** The start page asks for the team ID and will not start
+- [x] **Team ID before Start (opt-in, `team_id: required`).** The start page asks for the team ID and will not start
       the round without one. Validate a format (e.g. `NN-NNNN`) configurable per round. `optional` = today's box.
 - [ ] **Several images, one round (opt-in).** A round = 2-3 images (Windows, Server, Linux) for one team with one
       shared clock: the LAN scoreboard sums them per team and starts every image's clock from one Start. Solo
       equivalent: each image stands alone with its own Start, as now.
 - [ ] **Score report like a competition's:** "x out of y scored vulnerabilities", penalties listed, time remaining,
       last-update time, and a "connection to scoreboard" line; nothing about unfound items until found (as now).
-- [ ] **Windows gain/loss notifications** as toast + sound (Linux has sounds; Windows only `msg.exe` popups today).
+- [x] **Windows gain/loss notifications** as toast + sound (Linux has sounds; Windows only `msg.exe` popups today).
 - [ ] **Scoring cadence** about every minute on every OS (Windows 11 now ~30 s per pass); measure Server 2022.
-- [ ] **Image runs on unknown hardware**: a team's VM may get a different MAC/disk serial/clock; avoid false
+- [x] **Image runs on unknown hardware** (D38): a team's VM may get a different MAC/disk serial/clock; avoid false
       tamper flags after import, but keep snapshot-revert and clock-change detection.
 
 ## Realism: a "lived-in" image (noise that must NOT be touched)
@@ -106,7 +107,7 @@ CyberPatriot's name, branding or images (Bluefire is not affiliated with any com
 
 ## Housekeeping
 
-- [ ] Commit the four `*-hard` Windows scenarios with their `internal/docs/testdata` (`go test ./internal/docs -update`).
-- [ ] `go test ./...` on Windows: docs testdata comparisons fail on CRLF line endings.
+- [x] Commit the four `*-hard` Windows scenarios with their `internal/docs/testdata` (`go test ./internal/docs -update`).
+- [x] `go test ./...` on Windows: docs testdata comparisons fail on CRLF line endings (goldens pinned to LF).
 - [ ] `installers/` is kept out of git (`.git/info/exclude`): document where to download each file (URL, version,
       SHA-256) so another machine can rebuild the same images.

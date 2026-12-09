@@ -184,3 +184,7 @@ Teams copy the same image to their own machines, so hardware, MAC, time zone and
 - **Windows boot id is constant** (`"win"`): the kernel boot time moves when the clock is stepped and Fast Startup keeps it, so a reboot is recognised only by the uptime counters going backwards. A reboot is missed only if the new boot already ran longer than the last pass saw, which the engine's start at boot rules out.
 - **Accepted gaps:** setting the clock back within 10 minutes of boot, and a snapshot revert shorter than 5 minutes, go unflagged. Neither gains more than those minutes, because round time comes from monotonic counters only.
 - **Unverified on real VMs:** that the unbiased interrupt time excludes the Fast Startup shutdown, and the size of the VMware Tools / w32time step.
+
+## D39. A failed policy read is Unknown, not not-fixed
+- A policy read (Defender preference, appcmd, secedit) that fails with anything other than `host.ErrNotExist` makes the check Unknown, which keeps the last known state. Only `ErrNotExist` means "not set" and scores as not fixed.
+- Reason: on a real practice round a busy Defender (0x800106ba) right after hardening made the read fail, the check scored Fail, and a fixed item dropped for a pass. A failing appcmd or secedit did the same.
