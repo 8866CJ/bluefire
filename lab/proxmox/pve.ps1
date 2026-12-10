@@ -132,7 +132,7 @@ schtasks.exe /delete /tn bf-loop-$Tag /f | Out-Null
 function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
   $d = 'C:\Windows\Temp\bf-loop'; $end = (Get-Date).AddMinutes($Minutes)
   # The agent can stop answering for minutes while CP-Run works the guest hard: that is "not done yet", not a failure.
-  while (-not ((try { Invoke-PveGuest $Id "Test-Path $d\$Tag.done" 60 } catch { 'busy' }) -eq 'True')) { if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15 }
+  while (-not ($(try { Invoke-PveGuest $Id "Test-Path $d\$Tag.done" 60 } catch { 'busy' }) -eq 'True')) { if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15 }
   Invoke-PveGuest $Id "Get-Content $d\$Tag.out -Raw -Encoding utf8; Remove-Item $d\$Tag.* -Force" 120
 }
 
