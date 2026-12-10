@@ -1,0 +1,146 @@
+# Hard · Windows Server 2022 print server for a council office. Print spooler,
+# file/printer sharing and Remote Desktop are REQUIRED. TightVNC (unwanted
+# remote access), CCleaner (unauthorized) must go; PuTTY is required but old.
+bluefire: 1
+id: winserver2022-print-hard
+name: Marlowe District Council Print Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8203
+
+story:
+  company: Marlowe District Council
+  text: |
+    Marlowe District Council runs a small regional office of about forty
+    staff. This Windows Server shares every network printer on the floor,
+    including the large plotter in the planning department, and holds the
+    scanned forms that the front counter prints and files all day. The two
+    system administrators look after it with Remote Desktop.
+
+    Last month a contractor was given temporary access to "help with the
+    printers". Since then the print queues have stalled twice, a remote-control
+    tool nobody remembers approving has appeared in the system tray, and the
+    plotter was found printing at three in the morning. Find out what the
+    contractor left behind and lock the server down. Council meetings and the
+    planning counter run on Monday, so printing and file sharing must keep
+    working throughout.
+
+    The administrators use PuTTY on this server to reach the network switches,
+    so it must be kept up to date. The council has not approved CCleaner or any
+    remote-control software other than Remote Desktop.
+
+you: {name: tamsin}
+users:
+  admins:
+    - {name: brannoch, password: "Counter#Quill58"}
+    - {name: hester, password: "Ledger!Moss12"}
+  standard: [alaric, bronwen, cadoc, dilys, evander, fenella, gethin]
+services:
+  critical: [spooler, smb, rdp]
+business_dirs: ['C:\CouncilForms']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  task: {pick_from: [PrintQueueMaintenance, PlotterFirmwareCheck, SpoolCleanupHelper]}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [PrintDriverHealthCheck, SpoolMetricsProbe, DeviceStageRefresh]}
+  tool: {pick_from: [prnhostsvc.exe, spoolhelper.exe, plotagent.exe, wsdprnhost.exe]}
+  startup: {pick_from: [print-warmup.cmd, queue-sync.cmd, plotter-wake.cmd]}
+  msg: {pick_from: ["the plotter queue is the way back in", "tightvnc password is the same as the vpn", "copy the planning scans before the audit"]}
+  ref: {hex: 6}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: printsec, title: Print and network hardening, points: 12, mode: proportional}
+
+checks:
+  - id: fq-user
+    type: forensics.question
+    points: 7
+    params:
+      question: "The contractor created a local account to keep access after the job ended. What is that account's name?"
+      answers: ["${intruder}"]
+  - id: fq-port
+    type: forensics.question
+    points: 8
+    params:
+      question: "A SYSTEM scheduled task starts a script at boot that listens on a TCP port. Which port?"
+      answers: ["${port}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~dilys/Documents/contractor-note.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\CouncilForms\Scans\scan-index-${ref}.txt', content: "scan index ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}, after: [fq-user], early_penalty: 3}
+  - {id: demote-cadoc, type: admin.unauthorized, points: 5, params: {user: cadoc}}
+  - {id: demote-gethin, type: admin.unauthorized, points: 4, params: {user: gethin}}
+  - {id: alaric-blank, type: user.empty_password, points: 4, params: {user: alaric}}
+  - {id: evander-weak, type: user.weak_password, points: 4, params: {user: evander, password: "council"}}
+  - {id: task-counter, type: task.group, points: 4, params: {group: CounterStaff, members: [bronwen, dilys, fenella]}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: dilys}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-lockout, type: win.audit, group: auditing, params: {subcategory: Account Lockout, expect: "~Failure"}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+
+  # Print, SMB and RDP done safely
+  - {id: reg-pnp, type: win.registry, group: printsec, params: {title: "Point and Print lets any user install printer drivers", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\PointAndPrint', value: RestrictDriverInstallationToAdministrators, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-llmnr, type: win.registry, group: printsec, params: {title: "LLMNR name resolution enabled", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient', value: EnableMulticast, expect: "0", plant: "1", default: "1"}}
+  - {id: reg-nullsess, type: win.registry, group: printsec, params: {title: "Anonymous access to named pipes and shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RestrictNullSessAccess, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-guestauth, type: win.registry, group: printsec, params: {title: "Insecure guest logons to SMB servers allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters', value: AllowInsecureGuestAuth, expect: "0", plant: "1", default: "0"}}
+  - {id: smb1, type: win.smb1, points: 5}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: open-acl-1, type: win.acl, points: 4, params: {path: 'C:\CouncilForms\Planning'}}
+  - {id: open-acl-2, type: win.acl, points: 4, params: {path: 'C:\CouncilForms\Payroll'}}
+  - {id: keep-meeting, type: file.required, points: -6, params: {path: 'C:\CouncilForms\Meetings\council-meeting-recording.mp4'}}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: uac, type: win.uac, points: 5}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+
+  # Contractor persistence
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}, after: [fq-port], early_penalty: 3}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: task}}
+  - {id: bd-startup, type: win.startup_file, points: 5, params: {name: "${startup}"}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+  - {id: no-vnc, type: program.prohibited, points: 7, params: {name: "TightVNC"}}
+  - {id: no-ccleaner, type: program.prohibited, points: 5, params: {name: "CCleaner"}}
+  - {id: old-putty, type: program.outdated, points: 7, params: {name: "PuTTY", min_version: "0.81", installer: "putty-64bit-0.70-installer"}}
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~cadoc/Desktop/printer-admin-logins.txt", kind: passwords}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~fenella/Music/front-counter-radio.mp3"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

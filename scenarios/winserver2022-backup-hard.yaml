@@ -1,0 +1,154 @@
+# Hard · Windows Server 2022 backup and file server for a law firm. File
+# sharing and Remote Desktop are REQUIRED; the Matters share must survive while
+# a hidden Everyone: Full Control share must go. Unauthorized browser and
+# cleaner programs are installed.
+bluefire: 1
+id: winserver2022-backup-hard
+name: Ashgrove & Pell Solicitors Backup Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8203
+
+story:
+  company: Ashgrove & Pell Solicitors
+  text: |
+    Ashgrove & Pell is a fourteen-person law firm. This Windows Server keeps
+    the nightly backups of the firm's case files and serves the live matter
+    folders to the fee earners over the office network. The managing partner
+    and the part-time IT consultant look after it with Remote Desktop.
+
+    Last month a paralegal's account was used to copy a client's file to a
+    personal drive. Nobody can say how much else was taken or what was left
+    behind. Secure the server without interrupting the firm: the share named
+    Matters (C:\Firm\Matters) must stay shared, file sharing and Remote Desktop
+    must keep working, and nothing under C:\Firm may be deleted. The extra
+    hidden share that exposes the archive folder to everyone must go.
+
+    Only Microsoft Edge is approved for browsing on this server. Other web
+    browsers and registry or disk cleaners are not authorized and should be
+    removed.
+
+    The consultant has asked for a new account for the incoming trainee,
+    Lysander Quist, and for the three document-control staff (Tabitha, Remy
+    and Odette) to be put in a group called DocControl. Marguerite is
+    covering a leave of absence and must be made to choose a new password at
+    her next logon.
+
+you: {name: perpetua}
+users:
+  admins:
+    - {name: hartley, password: "Docket#Birch72"}
+    - {name: ismene, password: "Brief!Larch54"}
+  standard: [tabitha, remy, odette, marguerite, caspian, wilhelmina]
+services:
+  critical: [smb, rdp]
+business_dirs: ['C:\Firm']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  share: {pick_from: [Backup$, Nightly$, OffsiteCopy$]}
+  task: {pick_from: [VSSSnapshotHelper, BackupCatalogSync, ShadowCopyRefresh]}
+  msg: {pick_from: ["the client list is on the usb stick", "use the old backup login after friday", "do not tell hartley about the copy"]}
+  ref: {hex: 6}
+  svc: {pick_from: [WinUpdateHelper, VolumeShadowAssist, DriverSyncSvc, DeviceMetadataSvc]}
+  ifeo: {pick_from: [sethc.exe, utilman.exe, osk.exe, Magnify.exe]}
+  sfile: {pick_from: [catalog-sync.cmd, vss-warmup.cmd, nightly-check.cmd]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: smbhard, title: SMB hardening, points: 12, mode: proportional}
+
+checks:
+  - id: fq-share
+    type: forensics.question
+    points: 7
+    params:
+      question: "One archive folder is shared with Everyone: Full Control under a hidden share name. What is the share name?"
+      answers: ["${share}"]
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script as SYSTEM at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - id: fq-intruder
+    type: forensics.question
+    points: 6
+    params:
+      question: "A local account that is not on the staff list exists on this server. What is its name?"
+      answers: ["${intruder}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~remy/Documents/note-to-self.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\Firm\Matters\matter-index-${ref}.txt', content: "matter index ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}, after: [fq-intruder], early_penalty: 3}
+  - {id: demote-caspian, type: admin.unauthorized, points: 5, params: {user: caspian}}
+  - {id: demote-wilhelmina, type: admin.unauthorized, points: 4, params: {user: wilhelmina}}
+  - {id: odette-blank, type: user.empty_password, points: 4, params: {user: odette}}
+  - {id: tabitha-weak, type: user.weak_password, points: 4, params: {user: tabitha, password: "solicitor"}}
+  - {id: task-doccontrol, type: task.group, points: 4, params: {group: DocControl, members: [tabitha, remy, odette]}}
+  - {id: task-trainee, type: task.user_create, points: 4, params: {user: lysander}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: marguerite}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-share, type: win.audit, group: auditing, params: {subcategory: File Share}}
+  - {id: au-files, type: win.audit, group: auditing, params: {subcategory: File System, expect: "~Failure"}}
+  - {id: au-removable, type: win.audit, group: auditing, params: {subcategory: Removable Storage, expect: "~Success"}}
+
+  # File sharing done safely
+  - {id: smb1, type: win.smb1, group: smbhard}
+  - {id: reg-signing, type: win.registry, group: smbhard, params: {title: "SMB server does not require signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RequireSecuritySignature, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-nullsess, type: win.registry, group: smbhard, params: {title: "Anonymous access to named pipes and shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RestrictNullSessAccess, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-anon, type: win.registry, group: smbhard, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: open-share, type: win.share, points: 6, params: {name: "${share}", path: 'C:\Firm\Archive'}, after: [fq-share], early_penalty: 3}
+  - {id: open-acl-1, type: win.acl, points: 4, params: {path: 'C:\Firm\Partners'}}
+  - {id: open-acl-2, type: win.acl, points: 4, params: {path: 'C:\Firm\Backups\Offsite'}}
+  - {id: keep-matters, type: file.required, points: -6, params: {path: 'C:\Firm\Matters\matter-register.docx', kind: document}}
+  - {id: keep-backup, type: file.required, points: -6, params: {path: 'C:\Firm\Backups\nightly-catalog.txt', kind: custom, content: "nightly backup catalog"}}
+
+  # Protection
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-lastuser, type: win.registry, points: 3, params: {title: "Logon screen shows the last signed-in user name", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: dontdisplaylastusername, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+  - {id: remote-assist, type: win.remote_assistance, points: 3}
+
+  # Malware persistence and unauthorized software
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}, after: [fq-task], early_penalty: 3}
+  - {id: bd-startup, type: win.startup_file, points: 6, params: {name: "${sfile}"}}
+  - {id: bd-svc, type: win.service_backdoor, points: 6, params: {name: "${svc}"}}
+  - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: "${ifeo}"}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+  - {id: rm-librewolf, type: program.prohibited, points: 5, params: {name: "LibreWolf"}}
+  - {id: rm-ccleaner, type: program.prohibited, points: 5, params: {name: "CCleaner"}}
+  - {id: rm-clientlist, type: file.prohibited, points: 4, params: {path: "~remy/Desktop/client-contact-export.csv", kind: pii}}
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~caspian/Documents/backup-logins.txt", kind: passwords}}
+
+pools:
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

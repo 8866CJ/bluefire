@@ -1,0 +1,44 @@
+# Tidewater Broadband Network Operations Jump Server — README
+
+**Tidewater Broadband · Windows Server 2022 practice image**
+
+## Before you start
+
+- There are 4 Forensics Question files on your desktop. Answer them first: securing the system can destroy the evidence you need.
+- Read this entire README before you change anything. Requirements are stated in the text as well as in the lists.
+- Do not stop, remove or interfere with the Bluefire scoring engine. Interference is recorded and may cost points.
+- You are logged in as halcyon. Do not change that account's password, lock it, or remove its administrator rights.
+- Only the people listed below may have accounts, and only the listed administrators may have administrator rights.
+- All accounts other than your own should have strong passwords. Authorized administrators must be able to keep working.
+- Company policy forbids non-work media files, games, and hacking or password-cracking tools unless this README says otherwise.
+- Keep the operating system and applications the company depends on working. Breaking a required service costs points.
+
+## Scenario
+
+Tidewater Broadband is a regional internet provider. This Windows Server is the jump host for its network operations team: engineers connect with Remote Desktop and work from here on routers, switches and customer-line faults. The NOC lead and one senior engineer administer it.
+
+During a late-night outage an engineer's account was used from an unfamiliar address, and a few tools appeared on the server that nobody on the team will admit to installing. Review the server, remove what does not belong, and lock it down. The team must be able to keep working through the next on-call shift, so Remote Desktop must stay available.
+
+The network team is authorized to use Wireshark on this server to capture and inspect line faults; it must stay installed. No other scanning, sniffing or hacking tools are approved, and the team does not use any alternative web browser here.
+
+Staff connect to this machine with Remote Desktop, which must remain available. Everything under C:\NetOps is business data, including any audio and video files, and must not be deleted. The security team is allowed to keep Wireshark on this machine for authorized testing. Management has also asked for the following: Create a group called "NOCEngineers" and add aldous, briony and dervla to it. A new employee has joined: create a standard account named "gwendolen" with a strong password.
+
+Company policy is to use Windows Defender Firewall as the host firewall on this machine. Do not replace it with a different firewall.
+
+## Authorized administrators
+
+- halcyon (you)
+- ottoline — password: `Uplink#Birch27`
+- percival — password: `Router!Slate64`
+
+## Authorized users
+
+- aldous
+- briony
+- cormac
+- dervla
+- eamon
+- fionnuala
+
+---
+Bluefire practice image. Not affiliated with any competition.

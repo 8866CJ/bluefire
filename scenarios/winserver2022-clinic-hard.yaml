@@ -1,0 +1,150 @@
+# Hard · Windows Server 2022 records server for a veterinary clinic. File
+# sharing, printing and Remote Desktop are REQUIRED. Plaintext password lists
+# and personal-data exports sit in user folders (they must go) while patient
+# records under C:\Clinic must stay. Thunderbird must be updated.
+bluefire: 1
+id: winserver2022-clinic-hard
+name: Thistledown Veterinary Clinic Records Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8206
+
+story:
+  company: Thistledown Veterinary Clinic
+  text: |
+    Thistledown is a small-animal veterinary clinic with three vets, four
+    nurses and a front desk. This Windows Server stores the patient records,
+    vaccination certificates and X-ray exports under C:\Clinic, which the
+    staff open from the consulting rooms, and it shares the label printer and
+    the reception printer. The practice manager and the visiting IT contractor
+    administer it with Remote Desktop.
+
+    A client's complaint led to a data-protection review, and the reviewer
+    found staff keeping lists of passwords and exports of client contact
+    details in their own folders. Clean up every such file and lock down the
+    server, but do not touch the patient records: everything under C:\Clinic
+    must stay, and file sharing, printing and Remote Desktop must keep working
+    through clinic hours.
+
+    The nurses read appointment and lab-result email in Thunderbird on this
+    server, so it must be kept up to date. WinRAR is not licensed by the
+    practice and is not authorized.
+
+    Please create an account for the new locum vet, Hesper, and require
+    Pascoe to choose a new password at his next logon.
+
+you: {name: wynne}
+users:
+  admins:
+    - {name: rosalind, password: "Paws#Willow61"}
+    - {name: tobias, password: "Tabby!Clover83"}
+  standard: [pascoe, marigold, lucien, bryony, aldous, serena]
+services:
+  critical: [smb, rdp, spooler]
+business_dirs: ['C:\Clinic']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  svc: {pick_from: [WinUpdateHelper, LabLinkSyncSvc, DriverSyncSvc, DeviceMetadataSvc]}
+  runkey: {pick_from: [RealtekAudioHelper, XrayViewerSync, SecurityHealthTray2]}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  wmi: {pick_from: [Label Printer Monitor, Disk Usage Sampler, Time Drift Monitor]}
+  sfile: {pick_from: [xray-sync.cmd, lab-fetch.cmd, printer-warmup.cmd]}
+  msg: {pick_from: ["the lab portal login is on the sticky note", "export the owner list before friday", "do not mention the usb drive"]}
+  ref: {hex: 6}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: smbhard, title: SMB hardening, points: 12, mode: proportional}
+
+checks:
+  - id: fq-svc
+    type: forensics.question
+    points: 7
+    params:
+      question: "An auto-start Windows service that is not part of Windows runs a script from C:\\ProgramData. What is the service's name?"
+      answers: ["${svc}"]
+  - id: fq-intruder
+    type: forensics.question
+    points: 6
+    params:
+      question: "A local account that is not on the staff list exists on this server. What is its name?"
+      answers: ["${intruder}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~lucien/Documents/reminder.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\Clinic\Audit\review-${ref}.txt', content: "data protection review ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}, after: [fq-intruder], early_penalty: 3}
+  - {id: demote-lucien, type: admin.unauthorized, points: 5, params: {user: lucien}}
+  - {id: demote-bryony, type: admin.unauthorized, points: 4, params: {user: bryony}}
+  - {id: marigold-blank, type: user.empty_password, points: 4, params: {user: marigold}}
+  - {id: aldous-weak, type: user.weak_password, points: 4, params: {user: aldous, password: "veterinary"}}
+  - {id: serena-weak, type: user.weak_password, points: 4, params: {user: serena, password: "Clinic2024"}}
+  - {id: task-newvet, type: task.user_create, points: 4, params: {user: hesper}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: pascoe}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-share, type: win.audit, group: auditing, params: {subcategory: File Share, expect: "~Failure"}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-groups, type: win.audit, group: auditing, params: {subcategory: Security Group Management}}
+
+  # File sharing and printing done safely
+  - {id: smb1, type: win.smb1, group: smbhard}
+  - {id: reg-signing, type: win.registry, group: smbhard, params: {title: "SMB server does not require signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RequireSecuritySignature, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-guestauth, type: win.registry, group: smbhard, params: {title: "Insecure guest logons to SMB servers allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters', value: AllowInsecureGuestAuth, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-anon, type: win.registry, group: smbhard, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: open-acl-1, type: win.acl, points: 4, params: {path: 'C:\Clinic\Billing'}}
+  - {id: open-acl-2, type: win.acl, points: 4, params: {path: 'C:\Clinic\Xrays'}}
+  - {id: keep-records, type: file.required, points: -6, params: {path: 'C:\Clinic\Patients\patient-index.csv', kind: custom, content: "patient index"}}
+  - {id: keep-vacc, type: file.required, points: -6, params: {path: 'C:\Clinic\Patients\vaccination-certificates.pdf', kind: document}}
+
+  # Protection
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-lastuser, type: win.registry, points: 3, params: {title: "Logon screen shows the last signed-in user name", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: dontdisplaylastusername, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-autorun, type: win.registry, points: 3, params: {title: "AutoRun allowed on all drives", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', value: NoDriveTypeAutoRun, expect: "255", plant: "145", default: "145"}}
+  - {id: remote-assist, type: win.remote_assistance, points: 3}
+
+  # Persistence, sensitive data and software
+  - {id: bd-startup, type: win.startup_file, points: 6, params: {name: "${sfile}"}}
+  - {id: bd-svc, type: win.service_backdoor, points: 6, params: {name: "${svc}"}, after: [fq-svc], early_penalty: 3}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}}
+  - {id: bd-tool, type: win.renamed_tool, points: 5, params: {name: "${tool}", via: run_key}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+  - {id: rm-pw-1, type: file.prohibited, points: 4, params: {path: "~marigold/Desktop/lab-portal-passwords.txt", kind: passwords}}
+  - {id: rm-pw-2, type: file.prohibited, points: 4, params: {path: "~bryony/Documents/reception-logins.txt", kind: passwords}}
+  - {id: rm-pw-3, type: file.prohibited, points: 4, params: {path: "~aldous/Downloads/all-my-passwords.txt", kind: passwords}}
+  - {id: rm-pii-1, type: file.prohibited, points: 4, params: {path: "~lucien/Documents/client-contact-export.csv", kind: pii}}
+  - {id: rm-pii-2, type: file.prohibited, points: 4, params: {path: "~serena/Desktop/owner-details-and-cards.csv", kind: pii}}
+  - {id: rm-winrar, type: program.prohibited, points: 5, params: {name: "WinRAR"}}
+  - {id: old-tbird, type: program.outdated, points: 7, params: {name: "Thunderbird", min_version: "128.0", installer: "Thunderbird Setup 115.18.0"}}
+
+pools:
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

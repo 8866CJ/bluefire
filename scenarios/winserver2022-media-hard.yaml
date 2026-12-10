@@ -1,0 +1,154 @@
+# Hard · Windows Server 2022 community radio station website. IIS and Remote
+# Desktop are REQUIRED; VLC and Google Chrome are required software. Media under
+# the web root is business data, media anywhere else is not. Several games and
+# a torrent client are planted.
+bluefire: 1
+id: winserver2022-media-hard
+name: Marrowfield Community Radio Web Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8204
+
+story:
+  company: Marrowfield Community Radio
+  text: |
+    Marrowfield Community Radio is a volunteer-run station. Its website, which
+    carries the programme schedule, show archives and the live-stream player,
+    is hosted in IIS on this Windows Server. The station manager and the
+    volunteer engineer manage the server with Remote Desktop.
+
+    A volunteer who left on bad terms still had a login, and the week after he
+    left, the homepage was replaced for an hour with someone else's playlist.
+    Nobody knows what else he touched. Secure the server without taking the
+    website offline: the show archives are served straight from the web root,
+    so every audio and video file under C:\inetpub\wwwroot is part of the
+    station's output and must stay.
+
+    The engineer previews show recordings in VLC media player, which the
+    station needs, and uses Google Chrome to test the player page; both must
+    stay installed. Anything else that is not needed to run a radio website,
+    such as games, file-sharing clients and personal music or video in
+    people's folders, should go.
+
+    Please also create an account for the new volunteer, Fenwick, and put
+    Isolde, Corvin and Mabyn in a group called Presenters.
+
+you: {name: linnet}
+users:
+  admins:
+    - {name: ambrose, password: "Airwave#Heron66"}
+    - {name: tamsin, password: "Studio!Reed38"}
+  standard: [isolde, corvin, mabyn, quillon, jessamy]
+services:
+  critical: [iis, rdp]
+business_dirs: ['C:\inetpub\wwwroot']
+software:
+  required: [VLC, Google Chrome]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  runkey: {pick_from: [AudioEndpointHelper, StreamEncoderTray, RealtekHDAudioMgr]}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [NetAdapterHealthCheck, DiagnosticsPolicyRefresh, TimeSyncProbe]}
+  wmi: {pick_from: [Audio Level Sampler, Stream Health Monitor, Playlist Cache Cleaner]}
+  ref: {hex: 6}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+  game3: {pick_from: [Hearts Online, FreeCell Plus, Bubble Pop]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: lsa, title: Credential protection, points: 12, mode: proportional}
+
+checks:
+  - id: fq-wmi
+    type: forensics.question
+    points: 8
+    params:
+      question: "A permanent WMI event subscription runs a command on a timer. What is the name of its event filter?"
+      answers: ["${wmi}"]
+  - id: fq-port
+    type: forensics.question
+    points: 7
+    params:
+      question: "A hidden scheduled task keeps a listener open on a TCP port. Which port number?"
+      answers: ["${port}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "pass the stream key to the new guy", path: "~quillon/Documents/stream-notes.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\inetpub\wwwroot\schedule\week-${ref}.txt', content: "programme schedule ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-quillon, type: admin.unauthorized, points: 5, params: {user: quillon}}
+  - {id: demote-jessamy, type: admin.unauthorized, points: 4, params: {user: jessamy}}
+  - {id: corvin-blank, type: user.empty_password, points: 4, params: {user: corvin}}
+  - {id: mabyn-weak, type: user.weak_password, points: 4, params: {user: mabyn, password: "Password123"}}
+  - {id: task-presenters, type: task.group, points: 4, params: {group: Presenters, members: [isolde, corvin, mabyn]}}
+  - {id: task-volunteer, type: task.user_create, points: 4, params: {user: fenwick}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-lockout, type: win.audit, group: auditing, params: {subcategory: Account Lockout, expect: "~Failure"}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+
+  # Web and remote access
+  - {id: iis-browse, type: win.iis, points: 6, params: {setting: directory_browsing}}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: smb1, type: win.smb1, points: 5}
+  - {id: open-acl-1, type: win.acl, points: 4, params: {path: 'C:\inetpub\wwwroot\admin'}}
+  - {id: open-acl-2, type: win.acl, points: 4, params: {path: 'C:\inetpub\wwwroot\uploads'}}
+  - {id: keep-jingle, type: file.required, points: -6, params: {path: 'C:\inetpub\wwwroot\media\station-jingle.mp3'}}
+  - {id: keep-show, type: file.required, points: -6, params: {path: 'C:\inetpub\wwwroot\archive\morning-show-latest.mp4'}}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: uac, type: win.uac, points: 5}
+  - {id: reg-wdigest, type: win.registry, group: lsa, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-lmhash, type: win.registry, group: lsa, params: {title: "LM password hashes are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-ntlm, type: win.registry, group: lsa, params: {title: "LAN Manager authentication level allows LM/NTLMv1", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: LmCompatibilityLevel, expect: "5", plant: "1", default: "3"}}
+  - {id: reg-anonsam, type: win.registry, group: lsa, params: {title: "Anonymous enumeration of SAM accounts allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymousSAM, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+
+  # What the volunteer left behind, and what does not belong
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: bd-tool, type: win.renamed_tool, points: 5, params: {name: "${tool}", via: task}}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}, after: [fq-wmi], early_penalty: 3}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}, after: [fq-port], early_penalty: 3}
+  - {id: no-spooler, type: service.prohibited, points: 4, params: {service: spooler}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: rm-qbit, type: program.prohibited, points: 5, params: {name: "qBittorrent"}}
+  - {id: rm-music, type: file.prohibited, points: 3, params: {path: "~corvin/Music/road-trip-mix.mp3"}}
+  - {id: rm-video, type: file.prohibited, points: 3, params: {path: "~mabyn/Videos/concert-bootleg.mp4"}}
+  - {id: rm-pubmedia, type: file.prohibited, points: 3, params: {path: 'C:\Users\Public\Music\party-playlist.mp3'}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game3, type: file.prohibited, points: 3, params: {path: "~isolde/Downloads/${game3}/${game3}.exe", kind: custom, content: "game placeholder"}}
+  - {id: rm-game4, type: file.prohibited, points: 3, params: {path: 'C:\Users\Public\Games\Racing Legends\racing.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-logins, type: file.prohibited, points: 4, params: {path: "~quillon/Desktop/stream-logins.txt", kind: passwords}}
+
+pools:
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

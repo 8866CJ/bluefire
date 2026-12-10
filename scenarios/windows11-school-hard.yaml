@@ -1,0 +1,159 @@
+# Hard · Windows 11 Pro school library PC. Remote Desktop must be OFF (the
+# README says so), LibreOffice must be updated, Chrome must stay; plenty of
+# games and a torrent client; student media goes while library recordings stay.
+bluefire: 1
+id: windows11-school-hard
+name: Thornbury Primary School Library Desk
+target: {os: windows, versions: ["11"]}
+difficulty: hard
+seed: 8104
+
+story:
+  company: Thornbury Primary School
+  text: |
+    The library at Thornbury Primary School has one shared Windows 11 PC. The
+    librarian uses it for the loans register and the reading-club newsletter,
+    and pupils in the upper years use it at lunchtime for homework and
+    research. The business folder is C:\LibraryDesk, which also holds the
+    recordings of the Friday story-time sessions that the school sends home to
+    parents.
+
+    Nobody ever connects to this PC from outside the library, so Remote Desktop
+    must be switched off and stay off, and so must every other way of managing
+    it remotely (Remote Assistance, remote registry and remote management).
+    Over the term pupils have installed
+    games and downloaded all sorts of things, a Year 6 pupil learned the
+    librarian's password, and the school's IT governor has asked for the PC to
+    be cleaned and locked down before inspection day.
+
+    The librarian writes everything in LibreOffice, which must be kept up to
+    date, and the school's web filter is built around Google Chrome, which must
+    stay installed. Pupils are not authorized to install anything: no
+    torrent clients, no games.
+
+you: {name: bracken}
+users:
+  admins:
+    - {name: ottoline, password: "Reading#Maple47"}
+  standard: [pim, quentin, rhosyn, sorrel, tamsin]
+business_dirs: ['C:\LibraryDesk']
+software:
+  required: [Chrome]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  runkey: {pick_from: [RealtekAudioHelper, IntelGraphicsTray, SecurityHealthTray2]}
+  startup: {pick_from: [printer-sync.cmd, loans-backup.cmd, wifi-helper.cmd]}
+  task: {pick_from: [OneDriveReportingTask-S1, AdobeAcrobatSyncHelper, EdgeUpdateTaskMachineUA2]}
+  msg: {pick_from: ["the librarian password is her cat's name", "game folder is on the d drive", "lunch club starts at one"]}
+  ref: {hex: 6}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+  game3: {pick_from: [Chess Master, Word Hunt, Bubble Pop]}
+  game4: {pick_from: [Tank Duel, Pixel Racer, Cave Runner]}
+  game5: {pick_from: [Dino Jump, Block Puzzle, Space Invaders Classic]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: remote, title: Remote access switched off, points: 12, mode: proportional}
+
+checks:
+  - id: fq-startup
+    type: forensics.question
+    points: 7
+    params:
+      question: "A script in the all-users Startup folder runs every time anyone logs on. What is the script's file name?"
+      answers: ["${startup}"]
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script as SYSTEM at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~quentin/Documents/for-later.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\LibraryDesk\loans-export-${ref}.txt', content: "loans export ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-quentin, type: admin.unauthorized, points: 5, params: {user: quentin}}
+  - {id: rhosyn-blank, type: user.empty_password, points: 4, params: {user: rhosyn}}
+  - {id: sorrel-weak, type: user.weak_password, points: 4, params: {user: sorrel, password: "library"}}
+  - {id: tamsin-weak, type: user.weak_password, points: 4, params: {user: tamsin, password: "Password1"}}
+  - {id: task-readers, type: task.group, points: 4, params: {group: Readers, members: [pim, rhosyn, tamsin]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: ursula}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: pim}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+  - {id: au-lockout, type: win.audit, group: auditing, params: {subcategory: Account Lockout, expect: "~Failure"}}
+
+  # Protection
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.registry, points: 5, params: {title: "Real-time protection turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection', value: DisableRealtimeMonitoring, expect: "0", plant: "1", default: "0"}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: reg-lastuser, type: win.registry, points: 3, params: {title: "Sign-in screen shows the last user name", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: DontDisplayLastUserName, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-autorun, type: win.registry, points: 3, params: {title: "AutoRun allowed on all drives", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', value: NoDriveTypeAutoRun, expect: "255", plant: "145", default: "145"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-anon, type: win.registry, points: 3, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+
+  # Remote access nobody needs
+  - {id: no-rdp, type: service.prohibited, group: remote, params: {service: rdp}}
+  - {id: no-remreg, type: service.prohibited, group: remote, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, group: remote, params: {service: winrm}}
+  - {id: remote-assist, type: win.remote_assistance, group: remote}
+
+  # What was left behind
+  - {id: bd-startup, type: win.startup_file, points: 6, params: {name: "${startup}"}, after: [fq-startup], early_penalty: 3}
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}, after: [fq-task], early_penalty: 3}
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: run_key}}
+  - {id: open-acl, type: win.acl, points: 4, params: {path: 'C:\LibraryDesk\Staff'}}
+
+  # Files and software
+  - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~rhosyn/Documents/class-contact-sheet.csv", kind: pii}}
+  - {id: rm-notes, type: file.prohibited, points: 4, params: {path: "~sorrel/Desktop/librarian-login.txt", kind: passwords}}
+  - {id: rm-media1, type: file.prohibited, points: 3, params: {path: "~pim/Videos/minecraft-lets-play.mp4"}}
+  - {id: rm-media2, type: file.prohibited, points: 3, params: {path: "~tamsin/Music/playground-mix.mp3"}}
+  - {id: keep-recording, type: file.required, points: -6, params: {path: 'C:\LibraryDesk\StoryTime\friday-storytime-recording.mp4'}}
+  - {id: keep-audio, type: file.required, points: -6, params: {path: 'C:\LibraryDesk\StoryTime\poetry-hour-recording.mp3', kind: media}}
+  - {id: old-app, type: program.outdated, points: 7, params: {name: "LibreOffice", min_version: "24.2", installer: "LibreOffice_7.6.7.2"}}
+  - {id: no-qbit, type: program.prohibited, points: 4, params: {name: "qBittorrent"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game3, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game3}\${game3}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game4, type: file.prohibited, points: 3, params: {path: "~quentin/Downloads/${game4}/${game4}.exe", kind: custom, content: "game placeholder"}}
+  - {id: rm-game5, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game5}\${game5}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: persistence
+    pick: 1
+    from:
+      - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "Display Calibration Monitor"}}
+      - {id: bd-svc, type: win.service_backdoor, points: 6, params: {name: DriverSyncSvc}}
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

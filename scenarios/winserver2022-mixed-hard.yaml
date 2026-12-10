@@ -1,0 +1,194 @@
+# Hard · Windows Server 2022 municipal IT server. IIS, SMB file sharing and
+# Remote Desktop are all REQUIRED; every persistence trick is present at once
+# (task, Run key, startup file, WMI, service, IFEO, renamed tool, listener).
+# Base image needs the IIS role. The authorized share is prose-only (no check
+# can verify a share stays); the rogue one is scored.
+bluefire: 1
+id: winserver2022-mixed-hard
+name: Linden Falls Municipal Services Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8203
+
+story:
+  company: Linden Falls Municipal Services
+  text: |
+    The town of Linden Falls runs its permit and licensing portal, its
+    departmental document shares and its remote administration from this one
+    Windows Server. The permit portal is a website hosted in IIS; every town
+    department opens its folders from the "Departments" file share
+    (C:\Departments) over the office network; and the two IT administrators
+    manage the server with Remote Desktop. All three must keep working.
+
+    Last month a seasonal contractor, who had administrator rights on the
+    server for the summer, was let go. Since then the portal has shown the
+    wrong office hours twice, a department head reported that a folder she did
+    not share was visible on the network, and the server's fan has not stopped
+    spinning. The town clerk wants everything the contractor touched found and
+    removed, but the portal and the Departments share cannot go down: permit
+    applications are due this week.
+
+    The clerk's office opens documents in Google Chrome, and the IT team
+    unpacks permit archives with 7-Zip, which must be kept up to date. The
+    town has not approved remote-control, torrent or network-scanning
+    software on this server.
+
+you: {name: thistle}
+users:
+  admins:
+    - {name: wynne, password: "Charter#Alder92"}
+    - {name: osmund, password: "Permit!Cedar35"}
+  standard: [aldous, brigid, cormac, delia, ewan, fenella]
+services:
+  critical: [iis, smb, rdp]
+business_dirs: ['C:\inetpub\wwwroot', 'C:\Departments']
+software:
+  required: [Chrome]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  intruder2: {username: true}
+  task: {pick_from: [IISAppPoolRecycleHelper, PermitIndexRefresh, W3SVCHealthProbe]}
+  runkey: {pick_from: [RealtekAudioHelper, IntelGraphicsTray, SecurityHealthTray2]}
+  startup: {pick_from: [portal-warmup.cmd, cert-renew-helper.cmd, dept-sync.cmd]}
+  wmi: {pick_from: [Disk Usage Sampler, NTP Drift Monitor, Event Log Compactor]}
+  svc: {pick_from: [WinUpdateHelper, PrintSpoolerAssist, DriverSyncSvc, DeviceMetadataSvc]}
+  ifeo: {pick_from: [sethc.exe, utilman.exe, osk.exe, Magnify.exe]}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [NetAdapterHealthCheck, DiagnosticsPolicyRefresh, TimeSyncProbe]}
+  share: {pick_from: [Backup$, Finance$, Scans$, Archive2023$]}
+  msg: {pick_from: ["the portal login page is the easiest way in", "copy the permit database before they notice", "wynne never checks the event log"]}
+  ref: {hex: 6}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 9, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: lsa, title: Credential protection, points: 12, mode: proportional}
+  - {id: smbhard, title: SMB hardening, points: 10, mode: proportional}
+
+checks:
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script as SYSTEM at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - id: fq-wmi
+    type: forensics.question
+    points: 8
+    params:
+      question: "A permanent WMI event subscription runs a command on a timer. What is the name of its event filter?"
+      answers: ["${wmi}"]
+  - id: fq-share
+    type: forensics.question
+    points: 6
+    params:
+      question: "One folder is shared with Everyone: Full Control under a hidden share name. What is the share name?"
+      answers: ["${share}"]
+  - id: fq-port
+    type: forensics.question
+    points: 7
+    params:
+      question: "A hidden script listens on a TCP port on this server. Which port number?"
+      answers: ["${port}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~cormac/Documents/readme-later.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\Departments\Clerk\permit-batch-${ref}.txt', content: "permit batch ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: rm-intruder2, type: user.unauthorized, points: 4, params: {user: "${intruder2}"}}
+  - {id: demote-cormac, type: admin.unauthorized, points: 5, params: {user: cormac}}
+  - {id: demote-delia, type: admin.unauthorized, points: 5, params: {user: delia}}
+  - {id: aldous-blank, type: user.empty_password, points: 4, params: {user: aldous}}
+  - {id: brigid-weak, type: user.weak_password, points: 4, params: {user: brigid, password: "Welcome2024"}}
+  - {id: ewan-weak, type: user.weak_password, points: 4, params: {user: ewan, password: "linden"}}
+  - {id: task-clerks, type: task.group, points: 4, params: {group: PermitClerks, members: [aldous, brigid, fenella]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: hartley}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: fenella}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-groups, type: win.audit, group: auditing, params: {subcategory: Security Group Management}}
+  - {id: au-share, type: win.audit, group: auditing, params: {subcategory: File Share, expect: "~Failure"}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+
+  # Protection
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: remote-assist, type: win.remote_assistance, points: 3}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: iis-browse, type: win.iis, points: 6, params: {setting: directory_browsing}}
+  - {id: reg-wdigest, type: win.registry, group: lsa, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-lmhash, type: win.registry, group: lsa, params: {title: "LM password hashes are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-ntlm, type: win.registry, group: lsa, params: {title: "LAN Manager authentication level allows LM/NTLMv1", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: LmCompatibilityLevel, expect: "5", plant: "1", default: "3"}}
+  - {id: reg-anonsam, type: win.registry, group: lsa, params: {title: "Anonymous enumeration of SAM accounts allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymousSAM, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-signing, type: win.registry, group: smbhard, params: {title: "SMB server does not require signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RequireSecuritySignature, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-anon, type: win.registry, group: smbhard, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-nullsess, type: win.registry, group: smbhard, params: {title: "Anonymous access to named pipes and shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RestrictNullSessAccess, expect: "1", plant: "0", default: "1"}}
+  - {id: smb1, type: win.smb1, group: smbhard}
+  - {id: reg-llmnr, type: win.registry, points: 3, params: {title: "LLMNR (multicast name resolution) enabled", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient', value: EnableMulticast, expect: "0", plant: "1"}}
+  - {id: reg-autorun, type: win.registry, points: 3, params: {title: "AutoRun allowed on all drives", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', value: NoDriveTypeAutoRun, expect: "255", plant: "145", default: "145"}}
+  - {id: reg-lastuser, type: win.registry, points: 3, params: {title: "Sign-in screen shows the last user name", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: DontDisplayLastUserName, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+
+  # What the contractor left behind
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}, after: [fq-task], early_penalty: 3}
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: bd-startup, type: win.startup_file, points: 6, params: {name: "${startup}"}}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}, after: [fq-wmi], early_penalty: 3}
+  - {id: bd-svc, type: win.service_backdoor, points: 6, params: {name: "${svc}"}}
+  - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: "${ifeo}"}}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: task}}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}, after: [fq-port], early_penalty: 3}
+  - {id: open-share, type: win.share, points: 6, params: {name: "${share}", path: 'C:\Departments\Archive'}, after: [fq-share], early_penalty: 3}
+  - {id: open-acl-1, type: win.acl, points: 4, params: {path: 'C:\Departments\HR'}}
+  - {id: open-acl-2, type: win.acl, points: 4, params: {path: 'C:\inetpub\wwwroot\uploads'}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+  - {id: no-upnp, type: service.prohibited, points: 3, params: {service: upnp}}
+
+  # Files and software
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~delia/Desktop/portal-admin-logins.txt", kind: passwords}}
+  - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~cormac/Downloads/resident-export.csv", kind: pii}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~ewan/Videos/lunch-break-clips.mp4"}}
+  - {id: keep-video, type: file.required, points: -6, params: {path: 'C:\inetpub\wwwroot\media\council-meeting-recording.mp4'}}
+  - {id: old-app, type: program.outdated, points: 7, params: {name: "7-Zip", min_version: "24.08", installer: "7z1900-x64"}}
+  - {id: no-tightvnc, type: program.prohibited, points: 4, params: {name: "TightVNC"}}
+  - {id: no-qbit, type: program.prohibited, points: 3, params: {name: "qBittorrent"}}
+  - {id: no-nmap, type: program.prohibited, points: 4, params: {name: "Nmap"}}
+  - {id: no-winrar, type: program.prohibited, points: 3, params: {name: "WinRAR"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

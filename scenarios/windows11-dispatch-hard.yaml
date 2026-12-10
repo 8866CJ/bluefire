@@ -1,0 +1,150 @@
+# Hard · Windows 11 Pro taxi dispatch desk PC. Remote Desktop must be OFF and
+# so must every other remote tool (TightVNC), Nmap and Wireshark are not
+# authorized, Firefox must be updated (102 ESR -> 128+), VLC is required.
+bluefire: 1
+id: windows11-dispatch-hard
+name: Redfern Cabs Dispatch Desk
+target: {os: windows, versions: ["11"]}
+difficulty: hard
+seed: 8106
+
+story:
+  company: Redfern Cabs
+  text: |
+    Redfern Cabs takes every booking on a single Windows 11 PC at the dispatch
+    desk. Dispatchers log in there in shifts, keep the day's booking sheets in
+    C:\Dispatch, and replay recorded customer calls in VLC media player when a
+    fare is disputed; VLC is needed and must stay installed.
+
+    Nobody ever connects to the dispatch PC from elsewhere: drivers phone in
+    and the desk is staffed round the clock, so Remote Desktop must be turned
+    off. Last month a customer complained that a driver was sent to the wrong
+    address, and the IT contractor found the PC had been reached from outside
+    the depot. A remote-control tool and a network scanner turned up on it; the
+    company never approved either, and the company has no use for a packet
+    analyser here either.
+
+    Dispatchers look up addresses in Firefox, which must be kept up to date.
+    Clean the PC and lock it down without interrupting the bookings.
+
+you: {name: wickham}
+users:
+  admins:
+    - {name: ludovic, password: "Dispatch#Fern61"}
+  standard: [agnes, burl, cosima, dermot, elva]
+business_dirs: ['C:\Dispatch']
+software:
+  required: [VLC]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  task: {pick_from: [OneDriveReportingTask-S1, AdobeAcrobatSyncHelper, EdgeUpdateTaskMachineUA2]}
+  runkey: {pick_from: [RealtekAudioHelper, IntelGraphicsTray, SecurityHealthTray2]}
+  startup: {pick_from: [booking-sync.cmd, radio-helper.cmd, meter-check.cmd]}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [NetAdapterHealthCheck, DiagnosticsPolicyRefresh, TimeSyncProbe]}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  msg: {pick_from: ["the vnc password is the depot phone number", "scan the depot network before friday", "driver pay sheet is in the booking folder"]}
+  ref: {hex: 6}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: remote, title: Remote access switched off, points: 12, mode: proportional}
+
+checks:
+  - id: fq-port
+    type: forensics.question
+    points: 7
+    params:
+      question: "A hidden script listens on a TCP port on this PC. Which port number?"
+      answers: ["${port}"]
+  - id: fq-task
+    type: forensics.question
+    points: 7
+    params:
+      question: "A scheduled task that is not part of Windows runs a script as SYSTEM at every logon. What is the task's name?"
+      answers: ["${task}", "\\${task}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~burl/Documents/shift-notes.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\Dispatch\bookings-${ref}.csv', content: "bookings ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-burl, type: admin.unauthorized, points: 5, params: {user: burl}}
+  - {id: cosima-blank, type: user.empty_password, points: 4, params: {user: cosima}}
+  - {id: dermot-weak, type: user.weak_password, points: 4, params: {user: dermot, password: "taxi1234"}}
+  - {id: task-dispatchers, type: task.group, points: 4, params: {group: Dispatchers, members: [agnes, cosima, elva]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: fabrice}}
+  - {id: task-expire, type: task.password_expire, points: 3, params: {user: agnes}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=10", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+  - {id: au-lockout, type: win.audit, group: auditing, params: {subcategory: Account Lockout, expect: "~Failure"}}
+
+  # Protection
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: reg-lmhash, type: win.registry, points: 3, params: {title: "LM password hashes are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: reg-lastuser, type: win.registry, points: 3, params: {title: "Sign-in screen shows the last user name", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: DontDisplayLastUserName, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-updates, type: win.registry, points: 4, params: {title: "Automatic Updates turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', value: NoAutoUpdate, expect: "0", plant: "1", default: "0"}}
+
+  # Remote access nobody needs
+  - {id: no-rdp, type: service.prohibited, group: remote, params: {service: rdp}}
+  - {id: no-remreg, type: service.prohibited, group: remote, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, group: remote, params: {service: winrm}}
+  - {id: remote-assist, type: win.remote_assistance, group: remote}
+
+  # What the intruder left behind
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}, after: [fq-task], early_penalty: 3}
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: bd-startup, type: win.startup_file, points: 6, params: {name: "${startup}"}}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}, after: [fq-port], early_penalty: 3}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: task}}
+  - {id: open-acl, type: win.acl, points: 4, params: {path: 'C:\Dispatch\DriverPay'}}
+
+  # Files and software
+  - {id: rm-pay, type: file.prohibited, points: 4, params: {path: "~dermot/Documents/driver-pay-export.csv", kind: pii}}
+  - {id: rm-logins, type: file.prohibited, points: 4, params: {path: "~elva/Desktop/dispatch-logins.txt", kind: passwords}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~agnes/Videos/night-shift-clips.mp4"}}
+  - {id: keep-call, type: file.required, points: -6, params: {path: 'C:\Dispatch\Calls\disputed-fare-call-recording.mp3'}}
+  - {id: old-app, type: program.outdated, points: 7, params: {name: "Firefox", min_version: "128.0", installer: "Firefox Setup 102.15.0esr"}}
+  - {id: no-tightvnc, type: program.prohibited, points: 5, params: {name: "TightVNC"}}
+  - {id: no-nmap, type: program.prohibited, points: 4, params: {name: "Nmap"}}
+  - {id: no-wireshark, type: program.prohibited, points: 4, params: {name: "Wireshark"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}
+
+pools:
+  - id: persistence
+    pick: 1
+    from:
+      - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "Meter Calibration Monitor"}}
+      - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: sethc.exe}}
+  - id: tools
+    pick: 2
+    from:
+      - {id: no-telnet, type: program.prohibited, points: 3, params: {name: "feature:TelnetClient"}}
+      - {id: no-tftp, type: program.prohibited, points: 3, params: {name: "feature:TFTP"}}
+      - {id: no-simpletcp, type: program.prohibited, points: 3, params: {name: "feature:SimpleTCP"}}

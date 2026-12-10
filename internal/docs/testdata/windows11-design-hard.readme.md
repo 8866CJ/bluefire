@@ -1,0 +1,42 @@
+# Ashgrove Design Studio Workstation — README
+
+**Ashgrove Design Studio · Windows 11 practice image**
+
+## Before you start
+
+- There are 4 Forensics Question files on your desktop. Answer them first: securing the system can destroy the evidence you need.
+- Read this entire README before you change anything. Requirements are stated in the text as well as in the lists.
+- Do not stop, remove or interfere with the Bluefire scoring engine. Interference is recorded and may cost points.
+- You are logged in as marlowe. Do not change that account's password, lock it, or remove its administrator rights.
+- Only the people listed below may have accounts, and only the listed administrators may have administrator rights.
+- All accounts other than your own should have strong passwords. Authorized administrators must be able to keep working.
+- Company policy forbids non-work media files, games, and hacking or password-cracking tools unless this README says otherwise.
+- Keep the operating system and applications the company depends on working. Breaking a required service costs points.
+
+## Scenario
+
+Ashgrove Design Studio is a four-person branding and print studio. This Windows 11 PC is the studio's main workstation: client artwork lives in C:\Studio, the designers work on it in person, and the owner, Tobias, connects to it from home with Remote Desktop to review proofs. Nothing else needs to reach it over the network; the studio does not use file sharing and nobody should be able to browse its folders from another PC.
+
+A freelance production assistant had a login for two months and has since moved on. Since then a client's unreleased logo appeared on a forum, and the machine has been slower than ever. Clean it up and lock it down without disturbing the proofs that are out for approval this week.
+
+The studio standardised on LibreWolf as its web browser because of the privacy settings it ships with; it must stay installed. Client mail is read in Thunderbird, which must be kept up to date. The studio has not purchased or approved any system "cleaner", archive utility or remote-control software.
+
+Staff connect to this machine with Remote Desktop, which must remain available. Everything under C:\Studio is business data, including any audio and video files, and must not be deleted. Employees need LibreWolf to do their jobs; this software must stay installed. Management has also asked for the following: Create a group called "Designers" and add anwen, caspian and fitz to it. A new employee has joined: create a standard account named "genevieve" with a strong password. Make sure caspian has to choose a new password the next time they log in.
+
+Company policy is to use Windows Defender Firewall as the host firewall on this machine. Do not replace it with a different firewall.
+
+## Authorized administrators
+
+- marlowe (you)
+- tobias — password: `Proof#Indigo83`
+
+## Authorized users
+
+- anwen
+- caspian
+- dorothea
+- emlyn
+- fitz
+
+---
+Bluefire practice image. Not affiliated with any competition.

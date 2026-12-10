@@ -1,0 +1,136 @@
+# Hard · Windows Server 2022 supplier file-exchange server. The IIS FTP site and
+# Remote Desktop are REQUIRED; anonymous FTP is planted. A second, unwanted FTP
+# server (FileZilla Server), a torrent client and Nmap are installed.
+# Base image needs the IIS role with the FTP Server role service installed.
+bluefire: 1
+id: winserver2022-ftp-hard
+name: Ashgrove Fresh Produce Supplier Exchange Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8204
+
+story:
+  company: Ashgrove Fresh Produce
+  text: |
+    Ashgrove Fresh Produce buys from about thirty growers. Each grower uploads
+    its weekly price list and delivery schedule to this Windows Server over
+    FTP, using a named login that the purchasing team hands out; the built-in
+    IIS FTP site is the only approved way to exchange files. The two IT
+    administrators manage the server with Remote Desktop.
+
+    Last week a grower reported seeing another supplier's price list in their
+    FTP folder, and the server's network link has been saturated every night.
+    Somebody has been using the machine as their own file drop and download
+    box. Work out what was installed and what was left behind, and secure
+    the server without interrupting supplier uploads: price lists are due on
+    Thursday.
+
+    Only the IIS FTP site may serve files; any other FTP server, torrent
+    client or network-scanning tool on the server is unauthorized.
+
+you: {name: wren}
+users:
+  admins:
+    - {name: osric, password: "Harvest#Basil74"}
+    - {name: philippa, password: "Crate!Orchard36"}
+  standard: [ansel, bethan, caspian, delwyn, edith, fergus]
+services:
+  critical: [ftp, rdp]
+business_dirs: ['C:\SupplierExchange']
+firewall: windows
+penalty_points: 6
+packages: {msi_cache: ./installers}
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  share: {pick_from: [Uploads$, PriceLists$, GrowerDrop$]}
+  wmi: {pick_from: [Disk Latency Sampler, Clock Skew Monitor, Event Log Trimmer]}
+  svc: {pick_from: [WinUpdateHelper, StorageSyncAssist, DriverCacheSvc, FileIndexHelper]}
+  ifeo: {pick_from: [sethc.exe, utilman.exe, osk.exe, Magnify.exe]}
+  runkey: {pick_from: [FTPQueueHelper, TransferAgent, PriceSyncLoader]}
+  msg: {pick_from: ["mirror the grower price lists to the other box", "the second ftp server is on port 2121", "rotate the logs when done"]}
+  ref: {hex: 6}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: netsec, title: Network and credential hardening, points: 12, mode: proportional}
+
+checks:
+  - id: fq-share
+    type: forensics.question
+    points: 7
+    params:
+      question: "One folder is shared with Everyone: Full Control under a hidden share name. What is the share name?"
+      answers: ["${share}"]
+  - id: fq-svc
+    type: forensics.question
+    points: 7
+    params:
+      question: "An unknown auto-start service runs a script from C:\\ProgramData. What is the service's name?"
+      answers: ["${svc}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~caspian/Documents/todo.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\SupplierExchange\Growers\price-list-${ref}.txt', content: "price list ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}}
+  - {id: demote-bethan, type: admin.unauthorized, points: 5, params: {user: bethan}}
+  - {id: demote-fergus, type: admin.unauthorized, points: 4, params: {user: fergus}}
+  - {id: ansel-blank, type: user.empty_password, points: 4, params: {user: ansel}}
+  - {id: edith-weak, type: user.weak_password, points: 4, params: {user: edith, password: "Welcome1"}}
+  - {id: task-purchasing, type: task.group, points: 4, params: {group: Purchasing, members: [ansel, caspian, delwyn]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: ottoline}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "999"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-share, type: win.audit, group: auditing, params: {subcategory: File Share, expect: "~Failure"}}
+
+  # FTP, shares and network
+  - {id: ftp-anon, type: win.iis, points: 8, params: {setting: ftp_anonymous}}
+  - {id: open-share, type: win.share, points: 6, params: {name: "${share}", path: 'C:\SupplierExchange\Archive'}, after: [fq-share], early_penalty: 3}
+  - {id: open-acl, type: win.acl, points: 5, params: {path: 'C:\SupplierExchange\Contracts'}}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: smb1, type: win.smb1, points: 5}
+  - {id: reg-signing, type: win.registry, group: netsec, params: {title: "SMB server does not require signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RequireSecuritySignature, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-anon, type: win.registry, group: netsec, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: reg-ntlm, type: win.registry, group: netsec, params: {title: "LAN Manager authentication level allows LM/NTLMv1", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: LmCompatibilityLevel, expect: "5", plant: "1", default: "3"}}
+  - {id: reg-lmhash, type: win.registry, group: netsec, params: {title: "LM password hashes are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: keep-prices, type: file.required, points: -6, params: {path: 'C:\SupplierExchange\Growers\harvest-season-tour.mp4'}}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: uac, type: win.uac, points: 5}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+
+  # Persistence and unwanted software
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}}
+  - {id: bd-svc, type: win.service_backdoor, points: 6, params: {name: "${svc}"}, after: [fq-svc], early_penalty: 3}
+  - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: "${ifeo}"}}
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+  - {id: no-filezilla, type: program.prohibited, points: 7, params: {name: "FileZilla Server"}}
+  - {id: no-torrent, type: program.prohibited, points: 5, params: {name: "qBittorrent"}}
+  - {id: no-nmap, type: program.prohibited, points: 5, params: {name: "Nmap"}}
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~delwyn/Desktop/grower-ftp-logins.txt", kind: passwords}}
+  - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~edith/Documents/grower-bank-details.csv", kind: pii}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~fergus/Videos/match-highlights.mp4"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}

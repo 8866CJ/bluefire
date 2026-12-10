@@ -427,10 +427,13 @@ func (f *Fake) AddService(name, startup string, active bool) {
 // fakeWinInstallers: what the practice installers in installers/ register as on real Windows (display name,
 // version), so the Windows fake looks them up the way host.Windows does: by part of the display name.
 var fakeWinInstallers = map[string][2]string{
-	"7z1900-x64":                {"7-Zip 19.00 (x64 edition)", "19.00.00.0"},
-	"npp.7.9.5.installer.x64":   {"Notepad++ (64-bit x64)", "7.9.5"},
-	"firefox setup 102.15.0esr": {"Mozilla Firefox ESR (x64 en-US)", "102.15.0"},
-	"vlc-3.0.11-win64":          {"VLC media player", "3.0.11"},
+	"7z1900-x64":                     {"7-Zip 19.00 (x64 edition)", "19.00.00.0"},
+	"npp.7.9.5.installer.x64":        {"Notepad++ (64-bit x64)", "7.9.5"},
+	"firefox setup 102.15.0esr":      {"Mozilla Firefox ESR (x64 en-US)", "102.15.0"},
+	"vlc-3.0.11-win64":               {"VLC media player", "3.0.11"},
+	"putty-64bit-0.70-installer":     {"PuTTY release 0.70 (64-bit)", "0.70.0.0"},
+	"libreoffice_7.6.7.2_win_x86-64": {"LibreOffice 7.6.7.2", "7.6.7.2"},
+	"thunderbird setup 115.18.0":     {"Mozilla Thunderbird 115.18.0 (x64 en-US)", "115.18.0"},
 }
 
 // winMatches lists installed package keys the way host.Windows matches programs: display name contains name.

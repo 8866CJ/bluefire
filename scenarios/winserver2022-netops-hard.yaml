@@ -1,0 +1,138 @@
+# Hard · Windows Server 2022 network-operations jump server. Remote Desktop is
+# REQUIRED. The README authorizes Wireshark for the network team (it must stay),
+# while Nmap and LibreWolf are installed but not authorized.
+bluefire: 1
+id: winserver2022-netops-hard
+name: Tidewater Broadband Network Operations Jump Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 8206
+
+story:
+  company: Tidewater Broadband
+  text: |
+    Tidewater Broadband is a regional internet provider. This Windows Server is
+    the jump host for its network operations team: engineers connect with
+    Remote Desktop and work from here on routers, switches and customer-line
+    faults. The NOC lead and one senior engineer administer it.
+
+    During a late-night outage an engineer's account was used from an
+    unfamiliar address, and a few tools appeared on the server that nobody
+    on the team will admit to installing. Review the server, remove what does
+    not belong, and lock it down. The team must be able to keep working through
+    the next on-call shift, so Remote Desktop must stay available.
+
+    The network team is authorized to use Wireshark on this server to capture
+    and inspect line faults; it must stay installed. No other scanning,
+    sniffing or hacking tools are approved, and the team does not use any
+    alternative web browser here.
+
+you: {name: halcyon}
+users:
+  admins:
+    - {name: ottoline, password: "Uplink#Birch27"}
+    - {name: percival, password: "Router!Slate64"}
+  standard: [aldous, briony, cormac, dervla, eamon, fionnuala]
+services:
+  critical: [rdp]
+software:
+  authorized_tools: [Wireshark]
+business_dirs: ['C:\NetOps']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  port: {pick_from: [4444, 31337, 5555, 9001]}
+  lname: {pick_from: [LineMonitorHealth, SNMPPollerCheck, FaultDbRefresh]}
+  tool: {pick_from: [nvhostsvc.exe, wlanhelper.exe, audiodghelper.exe, dwmhostsvc.exe]}
+  ifeo: {pick_from: [sethc.exe, utilman.exe, osk.exe, Magnify.exe]}
+  wmi: {pick_from: [Interface Counter Sampler, Latency Probe Monitor, Config Backup Watcher]}
+  msg: {pick_from: ["mirror the router configs to the outside host", "the capture files hold the customer circuits", "the jump host key is reused on every switch"]}
+  ref: {hex: 6}
+  game1: {pick_from: [Pinball, SpaceCadet, Solitaire Deluxe]}
+  game2: {pick_from: [Mahjong Titans, Minesweeper Classic, Chess Titans]}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: rdphard, title: Remote Desktop hardening, points: 10, mode: proportional}
+
+checks:
+  - id: fq-port
+    type: forensics.question
+    points: 8
+    params:
+      question: "A SYSTEM scheduled task starts a script at boot that listens on a TCP port. Which port?"
+      answers: ["${port}"]
+  - id: fq-tool
+    type: forensics.question
+    points: 7
+    params:
+      question: "A program disguised with a Windows-looking name sits in C:\\Windows\\System32 and is started from an HKLM Run value. What is its file name?"
+      answers: ["${tool}"]
+  - {id: fq-note, type: forensics.base64, points: 6, params: {secret: "${msg}", path: "~dervla/Documents/oncall-handover.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 6, params: {path: 'C:\NetOps\Runbooks\circuit-list-${ref}.txt', content: "circuit list ${ref}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}}
+  - {id: demote-aldous, type: admin.unauthorized, points: 5, params: {user: aldous}}
+  - {id: demote-eamon, type: admin.unauthorized, points: 4, params: {user: eamon}}
+  - {id: briony-blank, type: user.empty_password, points: 4, params: {user: briony}}
+  - {id: cormac-weak, type: user.weak_password, points: 4, params: {user: cormac, password: "network1"}}
+  - {id: task-noc, type: task.group, points: 4, params: {group: NOCEngineers, members: [aldous, briony, dervla]}}
+  - {id: task-newhire, type: task.user_create, points: 4, params: {user: gwendolen}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=14", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: lockout-reset, type: win.secpol, points: 3, params: {key: ResetLockoutCount, expect: ">=15", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-lockout, type: win.audit, group: auditing, params: {subcategory: Account Lockout, expect: "~Failure"}}
+  - {id: au-special, type: win.audit, group: auditing, params: {subcategory: Special Logon, expect: "~Success"}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+
+  # Remote Desktop done safely
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+  - {id: reg-rdp-sec, type: win.registry, group: rdphard, params: {title: "RDP security layer allows the weak RDP negotiation", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp', value: SecurityLayer, expect: "2", plant: "0"}}
+  - {id: reg-rdp-enc, type: win.registry, group: rdphard, params: {title: "RDP minimum encryption level is low", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp', value: MinEncryptionLevel, expect: "3", plant: "1"}}
+  - {id: reg-rdp-idle, type: win.registry, group: rdphard, params: {title: "Idle RDP sessions never disconnect", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services', value: MaxIdleTime, expect: "1800000", plant: "0"}}
+  - {id: reg-rdp-clip, type: win.registry, group: rdphard, params: {title: "RDP drive redirection allowed", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services', value: fDisableCdm, expect: "1", plant: "0"}}
+  - {id: smb1, type: win.smb1, points: 5}
+  - {id: reg-anon, type: win.registry, points: 4, params: {title: "Anonymous enumeration of shares allowed", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: open-acl, type: win.acl, points: 5, params: {path: 'C:\NetOps\Configs'}}
+  - {id: open-share, type: win.share, points: 5, params: {name: "Captures$", path: 'C:\NetOps\Captures'}}
+  - {id: keep-training, type: file.required, points: -6, params: {path: 'C:\NetOps\Runbooks\fibre-splice-training.mp4'}}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
+  - {id: uac, type: win.uac, points: 5}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-llmnr, type: win.registry, points: 4, params: {title: "LLMNR name resolution enabled", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient', value: EnableMulticast, expect: "0", plant: "1", default: "1"}}
+
+  # Persistence and software
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}, after: [fq-port], early_penalty: 3}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: run_key}, after: [fq-tool], early_penalty: 3}
+  - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: "${ifeo}"}}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}}
+  - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
+  - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
+  - {id: no-nmap, type: program.prohibited, points: 7, params: {name: "Nmap"}}
+  - {id: no-librewolf, type: program.prohibited, points: 5, params: {name: "LibreWolf"}}
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~eamon/Desktop/switch-passwords.txt", kind: passwords}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~fionnuala/Videos/holiday-clips.mp4"}}
+  - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
+  - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}

@@ -29,5 +29,26 @@ func FindInstaller(dir, name string) string {
 			}
 		}
 	}
+	// Second pass on letters and digits only: "Google Chrome" finds googlechromestandaloneenterprise64.msi
+	// and "FileZilla Server" finds FileZilla_Server_1.13.1_win64-setup.exe.
+	if a := alnumOnly(n); a != "" {
+		for _, ext := range []string{".msi", ".exe"} {
+			for _, e := range entries {
+				f := strings.ToLower(e.Name())
+				if !e.IsDir() && strings.HasSuffix(f, ext) && strings.Contains(alnumOnly(strings.TrimSuffix(f, ext)), a) {
+					return filepath.Join(dir, e.Name())
+				}
+			}
+		}
+	}
 	return ""
+}
+
+func alnumOnly(s string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, s)
 }
