@@ -188,6 +188,9 @@ function Complete-PveTemplate([ValidateSet('win11', 'ws2022')][string]$Os, [int]
 # ---------- practice VMs ----------
 function Get-PveVm([string]$Name) { $f = Join-Path $PveVmDir "$Name.json"; if (-not (Test-Path $f)) { throw "no practice VM $Name" }; Get-Content $f -Raw | ConvertFrom-Json -AsHashtable }
 function Save-PveVm([hashtable]$V) { New-Item -ItemType Directory -Force $PveVmDir | Out-Null; $V | ConvertTo-Json | Set-Content (Join-Path $PveVmDir "$($V.name).json") }
+function Set-PvePhase([string]$Name, [string]$Phase) {   # what the host side of a round is doing, for watch.ps1
+  $v = Get-PveVm $Name; $v.phase = $Phase; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
+}
 function Get-PveVms { Get-ChildItem $PveVmDir -Filter *.json -ErrorAction SilentlyContinue | ForEach-Object { $v = Get-Content $_ -Raw | ConvertFrom-Json; [pscustomobject]@{ Name = $v.name; VmId = $v.vmid; Status = $v.status; Scenario = $v.scenario; Seed = $v.seed } } }
 
 function Get-PveToolsIso {
@@ -330,11 +333,13 @@ function Start-PveRound([string]$Name) {
   # scripts + Forensics-Report) as the student. Leaves readme.txt and report.txt in a new rounds\ folder.
   $v = Get-PveVm $Name; $id = $v.vmid
   if ($v.status -notin 'ready', 'played') { throw "$Name is $($v.status), not ready" }
+  Set-PvePhase $Name 'reverting to practice and booting'
   Stop-PveVm $id -Hard
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/snapshot/practice/rollback")
   Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores } | Out-Null
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
   if (-not (Wait-PveAgent $id 15)) { throw "$Name : guest agent never came up" }
+  Set-PvePhase $Name 'waiting for the engine''s first scoring pass'
   $end = (Get-Date).AddMinutes(20)
   do { Start-Sleep 15; $r = try { Invoke-PveGuest $id '(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/round).Content' 30 | ConvertFrom-Json } catch { $null } } until ($r.ready -or (Get-Date) -gt $end)
   if (-not $r.ready) { throw "$Name : the engine was not ready after 20 min" }
@@ -351,7 +356,7 @@ function Start-PveRound([string]$Name) {
   Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force' 60 |
     Set-Content "$dir\report.txt"
   @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir\round.json"
-  $v.status = 'playing'; $v.round = $dir; Save-PveVm $v
+  $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + report ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
   "README: $dir\readme.txt"
   "Report: $dir\report.txt"
   "Next: write the config from those two files, then  Invoke-PveRun $Name <config.psd1>"
@@ -371,6 +376,7 @@ function Invoke-PveRun([string]$Name, [string]$Config, [int]$SettleMinutes = 6, 
   $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $Config)))
   Copy-Item $Config "$dir\cp-config.psd1"
   $t1 = Get-Date
+  Set-PvePhase $Name 'CP-Run (paste 2)'
   Start-PveStudentJob $id run "cd `$HOME\Desktop\$CpDir; [IO.File]::WriteAllBytes(`"`$PWD\cp-config.psd1`",[Convert]::FromBase64String('$b64')); powershell -ExecutionPolicy Bypass -File .\CP-Run.ps1 -ForensicsDone"
   Wait-PveStudentJob $id run 45 | Set-Content "$dir\run.out"
   $runSec = [int]((Get-Date) - $t1).TotalSeconds
@@ -384,6 +390,7 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
   $runSec = $RunSec
 
   # Background windows (app updates, features, Defender scan) keep scoring after the main run: wait until max or quiet.
+  Set-PvePhase $Name "settling: run done, waiting until the score hits max or stays put $SettleMinutes min (background windows still score)"
   $last = $null; $since = Get-Date; $hardEnd = (Get-Date).AddMinutes(30)
   do {
     Start-Sleep 30
@@ -412,7 +419,7 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
     timings = $timings; misses = $misses; scriptsCommit = $commit; note = $Note; dir = $dir
   }
   $row | ConvertTo-Json -Compress -Depth 4 | Add-Content $Results
-  $v.status = 'played'; Save-PveVm $v
+  $v = Get-PveVm $Name; $v.status = 'played'; $v.phase = ''; Save-PveVm $v
   "$Name : $($row.score)/$($row.max) ($($row.pct)%)  round $([int]($rep.elapsed / 60)) min, run $([int]($runSec / 60)) min"
   if ($misses) { 'MISSES:'; $misses | ForEach-Object { "  $_" } }
 }

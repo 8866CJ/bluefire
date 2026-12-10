@@ -95,6 +95,7 @@ while ($true) {
         foreach ($l in @($g.tail)) { Add ('           ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ($l -match 'FAIL|error') { 'Red' } else { 'DarkGray' }) }
         continue
       }
+      if ($v.phase -and -not $g.step) { Add ("         host   ▶ {0}  ({1} so far)" -f $v.phase, (Span ($now - [datetime]$v.phaseAt))) 'Magenta' }
       if ($g.step -eq 'forensics') { Add "         round  ▶ paste 1: downloading the scripts + Forensics-Report (as student)$age" 'Magenta' }
       elseif ($g.step -eq 'run') {
         Add ("         round  ▶ paste 2: CP-Run.ps1 -ForensicsDone   {0} fixed  {1} warnings{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta'
