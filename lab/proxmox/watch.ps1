@@ -1,6 +1,7 @@
-# Live view of the Bluefire VMs on Proxmox: node load, every VM's CPU/RAM/IO, build progress + ETA, what the
+﻿# Live view of the Bluefire VMs on Proxmox: node load, every VM's CPU/RAM/IO, build progress + ETA, what the
 # automated round is doing right now, the live score, and the latest results.  Ctrl+C to stop.
 #   & .\lab\proxmox\watch.ps1            (PowerShell 7; a wide window, 140+ columns, looks best)
+if ($PSVersionTable.PSVersion.Major -lt 7) { & pwsh.exe -NoProfile -File $PSCommandPath @args; exit }   # started from Windows PowerShell 5.1: run in 7
 . (Join-Path $PSScriptRoot 'pve.ps1')
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

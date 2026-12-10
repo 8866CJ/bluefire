@@ -1,4 +1,4 @@
-# Bluefire practice VMs on Ian's Proxmox cluster: lab/local (VMware) ported to the Proxmox API.  PowerShell 7:
+﻿# Bluefire practice VMs on Ian's Proxmox cluster: lab/local (VMware) ported to the Proxmox API.  PowerShell 7:
 #   . .\lab\proxmox\pve.ps1
 #   Once:     env PVE_HOST, PVE_TOKEN_ID, PVE_TOKEN_SECRET; lab\proxmox\pve.json (Get-PveInfo shows the cluster); New-PveTemplate ws2022 ; New-PveTemplate win11 ; Complete-PveTemplate <os>
 #   Build:    New-PvePracticeVms windows11-tax-hard, windows11-shelter-hard, winserver2022-files-hard, winserver2022-web-hard
