@@ -57,7 +57,7 @@ while ($true) {
   else {
     $cpu = $node.cpu * 100; $mem = 100 * $node.memory.used / $node.memory.total
     $decl = ($res | Measure-Object maxdisk -Sum).Sum / 1GB
-    $on = @($res | Where-Object status -eq 'running'); $cores = ($on | Measure-Object maxcpu -Sum).Sum; $ramGB = ($on | Measure-Object maxmem -Sum).Sum / 1GB
+    $on = @($res | Where-Object status -eq 'running'); $cores = [int]($on | Measure-Object maxcpu -Sum).Sum; $ramGB = [double]($on | Measure-Object maxmem -Sum).Sum / 1GB
     Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   {7} {8:N0}/{9:N0} GB used" -f $c.node, (Bar $cpu 12), $cpu, (Bar $mem 12), $mem, ($node.memory.used / 1GB), ($node.memory.total / 1GB), $c.storage, ($sto.used / 1GB), ($sto.total / 1GB)) 'Cyan'
     Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   ({10} running)" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count) $(if ($cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
     Add ''
