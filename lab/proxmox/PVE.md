@@ -11,14 +11,13 @@ disk in total (Win 11 = 40 GB, Server = 32 GB per template and per clone).
    `PVE_TOKEN_SECRET`. `Get-PveInfo` lists nodes, storage, bridges, ISOs.
 2. `lab\proxmox\pve.json`: node, storage, isoStorage, pool, net, virtioIso, templates,
    memoryMB/cores per practice VM, fullClone.
-3. `colby-storage` needs content type **Import** (Datacenter → Storage → Edit; needs a
-   cluster admin: the colby token lacks Datastore.Allocate on /storage).
-4. `New-PveTemplate ws2022` / `New-PveTemplate win11`: uploads the VMware template's
-   `D:\BluefireVMs\tpl-<os>\disk.vmdk` (= its `base` snapshot: student, Tamper Protection
-   off, bf-launch), imports it as qcow2 (SATA + e1000e, no drivers needed), boots it once
-   with a prep CD that installs the virtio-win guest tools (guest agent, console
-   clipboard) and powers off, makes it a template and records its id in pve.json.
-   Student password: `lab\local\vms.json`.
+3. Templates exist already: 120 `tpl2-ws2022`, 121 `tpl2-win11`. To make new ones:
+   `New-PveTemplate ws2022|win11` installs unattended from the ISOs on colby-storage with an
+   answer CD (same answer file + first-logon setup as the VMware lab: `student` admin,
+   `bf-launch` task; virtio guest tools = guest agent + console clipboard). Win 11 needs two
+   console clicks: "I don't have a product key", then Tamper Protection off at the desktop.
+   `Complete-PveTemplate <os>` (checks Tamper Protection is off) makes it the template in
+   pve.json. Student password: `lab\practice-vms.json` (not in git).
 
 ## Build (4 at a time)
 
