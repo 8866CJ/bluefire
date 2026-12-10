@@ -38,7 +38,13 @@ $rep = try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/repor
    score = if ($rep) { @{ p = $rep.points; pen = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored; el = $rep.elapsed; lim = $rep.time_limit; wait = [bool]$rep.waiting; seq = $rep.seq } } } | ConvertTo-Json -Compress -Depth 4
 '@
 
-$prev = @{}; $guest = @{}; $guestAt = @{}; $rr = 0; $tick = 0; $spin = '◐◓◑◒'
+$Wait = 5   # seconds between refreshes, after the work of a refresh
+function Get-Header([string]$State) { "  Bluefire on Proxmox  {0}  ·  updated in {1:N1}s  ·  {2}  ·  VM details refresh in the background  ·  Ctrl+C to stop" -f $now.ToString('HH:mm:ss'), $took, $State }
+function Set-Header([string]$T) {   # rewrite line 1 in place; ignored when not a real console
+  try { $p = [Console]::GetCursorPosition(); [Console]::SetCursorPosition(0, 0); Write-Host $T.PadRight([Console]::WindowWidth - 1).Substring(0, [Console]::WindowWidth - 1) -ForegroundColor Cyan -NoNewline; [Console]::SetCursorPosition($p.Item1, $p.Item2) } catch { }
+}
+$took = 0; $prev = @{}; $guest = @{}; $guestAt = @{}; $jobs = @{}; $tick = 0
+$PveScript = Join-Path $PSScriptRoot 'pve.ps1'
 while ($true) {
   $now = Get-Date; $lines = [Collections.Generic.List[object]]::new()
   function Add([string]$T, [string]$C = 'Gray') { $lines.Add([pscustomobject]@{ T = $T; C = $C }) }
@@ -62,11 +68,15 @@ while ($true) {
     Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   ({10} running)" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count) $(if ($cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
     Add ''
 
-    # Guest data: one running practice VM per refresh (agent calls take a few seconds each).
+    # Guest data: one background thread per running VM (a guest-agent call takes 4+ s); the screen never waits for it.
     $running = @($res | Where-Object { $_.status -eq 'running' -and -not $_.template })
-    if ($running) {
-      $pick = $running[$rr % $running.Count]; $rr++
-      try { $guest[[int]$pick.vmid] = Invoke-PveGuest $pick.vmid $GuestProbe 25 | ConvertFrom-Json; $guestAt[[int]$pick.vmid] = $now } catch { }
+    foreach ($r in $running) {
+      $id = [int]$r.vmid; $j = $jobs[$id]
+      if ($j -and $j.State -ne 'Running') {
+        $o = Receive-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force; $jobs.Remove($id)
+        if ($o) { try { $guest[$id] = "$o" | ConvertFrom-Json; $guestAt[$id] = $now } catch { } }
+      }
+      if (-not $jobs.ContainsKey($id)) { $jobs[$id] = Start-ThreadJob { . $using:PveScript; Invoke-PveGuest $using:id $using:GuestProbe 25 } }
     }
 
     $blocks = [Collections.Generic.List[object]]::new(); $tpls = @(); $outer = $lines
@@ -144,11 +154,14 @@ while ($true) {
     Add ("    {0:MM-dd HH:mm}  {1,-18} {2} {3,5:N1}%  {4,3}/{5,-3}  round {6,-7} run {7,-7} misses {8}" -f [datetime]$x.ts, $x.name, (Bar $x.pct 15), $x.pct, $x.score, $x.max, (Span ([TimeSpan]::FromSeconds($x.roundSec))), (Span ([TimeSpan]::FromSeconds($x.runSec))), @($x.misses).Count) $(if ($x.pct -ge 100) { 'Green' } else { 'Yellow' })
   }
 
+  $took = ((Get-Date) - $now).TotalSeconds
   try { [Console]::CursorVisible = $false } catch { }
   Clear-Host
-  Write-Host ("  Bluefire on Proxmox  {0}  {1}   refresh ~5 s · guest details rotate one VM per refresh · Ctrl+C to stop" -f $now.ToString('HH:mm:ss'), $spin[$tick % 4]) -ForegroundColor Cyan
+  Write-Host (Get-Header "next refresh in $Wait s  $('●' * $Wait)") -ForegroundColor Cyan
   Write-Host ''
   foreach ($o in $lines) { Write-Host $o.T -ForegroundColor $o.C }
   $tick++
-  Start-Sleep 5
+  # Live countdown on the top line (rewritten in place), then "refreshing" while the next round of API calls runs.
+  for ($i = $Wait; $i -ge 1; $i--) { Set-Header (Get-Header ("next refresh in {0}s  {1}{2}" -f $i, ('●' * $i), ('○' * ($Wait - $i)))); Start-Sleep 1 }
+  Set-Header (Get-Header '⟳ refreshing…')
 }
