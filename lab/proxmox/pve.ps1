@@ -106,7 +106,7 @@ function Invoke-PveGuest([int]$Id, [string]$Script, [int]$TimeoutSec = 300) {
     catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
   }
   $end = (Get-Date).AddSeconds($TimeoutSec)
-  do { Start-Sleep 1; $s = try { Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/agent/exec-status?pid=$($r.pid)" } catch { if ("$_" -notmatch 'got timeout') { throw } } } until ($s.exited -or (Get-Date) -gt $end)
+  do { Start-Sleep 1; $s = try { Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/agent/exec-status?pid=$($r.pid)" } catch { if ("$_" -notmatch 'got timeout|guest agent is not running') { throw } } } until ($s.exited -or (Get-Date) -gt $end)
   if (-not $s.exited) { throw "guest command still running after $TimeoutSec s" }
   if ($s.exitcode) { throw "guest command exited $($s.exitcode): $($s.'err-data') $($s.'out-data')" }
   "$($s.'out-data')".TrimEnd()
