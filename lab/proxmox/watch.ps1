@@ -40,11 +40,17 @@ $rep = try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/repor
 
 $Wait = 5   # seconds between refreshes, after the work of a refresh
 function Get-Header([string]$State) { "  Bluefire on Proxmox  {0}  ·  updated in {1:N1}s  ·  {2}  ·  VM details refresh in the background  ·  Ctrl+C to stop" -f $now.ToString('HH:mm:ss'), $took, $State }
-function Set-Header([string]$T) {   # rewrite line 1 in place; ignored when not a real console
-  try { $p = [Console]::GetCursorPosition(); [Console]::SetCursorPosition(0, 0); Write-Host $T.PadRight([Console]::WindowWidth - 1).Substring(0, [Console]::WindowWidth - 1) -ForegroundColor Cyan -NoNewline; [Console]::SetCursorPosition($p.Item1, $p.Item2) } catch { }
-}
+# Flicker-free output: every frame is one string of ANSI-coloured lines written over the old one from the top
+# (no Clear-Host); each line clears its own rest, and whatever is left below the frame is cleared at the end.
+$Ansi = @{ Gray = '37'; White = '97'; DarkGray = '90'; Cyan = '96'; DarkCyan = '36'; Green = '92'; DarkGreen = '32'
+           Yellow = '93'; DarkYellow = '33'; Magenta = '95'; DarkMagenta = '35'; Red = '91'; DarkRed = '31' }
+function Get-Width { try { [Math]::Max(40, [Console]::WindowWidth - 1) } catch { 200 } }
+function Format-Line([string]$T, [string]$C) { $w = Get-Width; if ($T.Length -gt $w) { $T = $T.Substring(0, $w) }; "`e[$($Ansi[$C])m$T`e[0m`e[K" }
+function Set-Header([string]$T) { [Console]::Write("`e[s`e[H" + (Format-Line $T 'Cyan') + "`e[u") }   # only the top line
 $took = 0; $prev = @{}; $guest = @{}; $guestAt = @{}; $jobs = @{}; $tick = 0
 $PveScript = Join-Path $PSScriptRoot 'pve.ps1'
+[Console]::Write("`e[2J")   # clear once at start
+try {
 while ($true) {
   $now = Get-Date; $lines = [Collections.Generic.List[object]]::new()
   function Add([string]$T, [string]$C = 'Gray') { $lines.Add([pscustomobject]@{ T = $T; C = $C }) }
@@ -155,13 +161,13 @@ while ($true) {
   }
 
   $took = ((Get-Date) - $now).TotalSeconds
-  try { [Console]::CursorVisible = $false } catch { }
-  Clear-Host
-  Write-Host (Get-Header "next refresh in $Wait s  $('●' * $Wait)") -ForegroundColor Cyan
-  Write-Host ''
-  foreach ($o in $lines) { Write-Host $o.T -ForegroundColor $o.C }
+  $h = try { [Console]::WindowHeight - 1 } catch { 200 }
+  $frame = @((Format-Line (Get-Header "next refresh in $Wait s  $('●' * $Wait)") 'Cyan'), (Format-Line '' 'Gray')) + @($lines | ForEach-Object { Format-Line $_.T $_.C })
+  if ($frame.Count -gt $h) { $frame = @($frame[0..($h - 2)]) + @(Format-Line ("  … {0} more lines: make the window taller" -f ($frame.Count - $h + 1)) 'DarkGray') }
+  [Console]::Write("`e[?25l`e[H" + ($frame -join "`n") + "`e[J")
   $tick++
   # Live countdown on the top line (rewritten in place), then "refreshing" while the next round of API calls runs.
   for ($i = $Wait; $i -ge 1; $i--) { Set-Header (Get-Header ("next refresh in {0}s  {1}{2}" -f $i, ('●' * $i), ('○' * ($Wait - $i)))); Start-Sleep 1 }
   Set-Header (Get-Header '⟳ refreshing…')
 }
+} finally { [Console]::Write("`e[0m`e[?25h`n") }   # Ctrl+C: colours off, cursor back
