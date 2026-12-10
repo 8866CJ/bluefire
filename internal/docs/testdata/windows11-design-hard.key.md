@@ -193,11 +193,11 @@
 - How to fix: Windows Security → Firewall & network protection → turn the public profile on (`netsh advfirewall set publicprofile state on`).
 - Planted by the build: set HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile\EnableFirewall to 0
 
-### 24. Defender real-time protection on — +5 pts
+### 24. Real-time protection turned off by policy — +5 pts
 
-- Check: `defender-rt` (`win.defender`, Kernel and network)
-- How to fix: Windows Security → Virus & threat protection settings → Real-time protection → On.
-- Planted by the build: set defender pref:DisableRealtimeMonitoring to True
+- Check: `defender-rt` (`win.registry`, Service hardening)
+- How to fix: Set HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection\DisableRealtimeMonitoring to 0.
+- Planted by the build: set HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection\DisableRealtimeMonitoring to 1
 
 ### 25. Defender cloud-delivered protection on — +3 pts
 

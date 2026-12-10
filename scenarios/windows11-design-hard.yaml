@@ -106,7 +106,7 @@ checks:
   - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
   - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
   - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
-  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-rt, type: win.registry, points: 5, params: {title: "Real-time protection turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection', value: DisableRealtimeMonitoring, expect: "0", plant: "1", default: "0"}}
   - {id: defender-cloud, type: win.defender, points: 3, requires: [defender-rt], params: {setting: cloud}}
   - {id: smartscreen, type: win.smartscreen, points: 3}
   - {id: rdp-nla, type: win.rdp_nla, points: 5}
