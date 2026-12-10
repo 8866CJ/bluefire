@@ -446,6 +446,11 @@ func (w *Windows) ServiceSet(name, startup string, active *bool) error {
 	if active != nil {
 		st, _ := s.Query()
 		if *active && st.State != svc.Running {
+			// A disabled dependency makes Start fail with 1068 (Server 2022 ships
+			// upnphost and its SSDPSRV both disabled): allow the dependencies first.
+			if cfg, err := s.Config(); err == nil {
+				enableDeps(m, cfg.Dependencies, 0)
+			}
 			// 1056: already running (trigger-started or still starting) is fine
 			if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 				return err
@@ -912,3 +917,28 @@ func (w *Windows) RegDel(key, name string) error {
 }
 
 func atoiSafe(s string) int { n, _ := strconv.Atoi(s); return n }
+
+// enableDeps sets disabled services that a service depends on (and theirs) to
+// manual start so the service can start. Load-order groups ("+name") are skipped.
+func enableDeps(m *mgr.Mgr, deps []string, depth int) {
+	if depth > 4 {
+		return
+	}
+	for _, d := range deps {
+		if d == "" || strings.HasPrefix(d, "+") {
+			continue
+		}
+		ds, err := m.OpenService(d)
+		if err != nil {
+			continue
+		}
+		if cfg, err := ds.Config(); err == nil {
+			if cfg.StartType == mgr.StartDisabled {
+				cfg.StartType = mgr.StartManual
+				_ = ds.UpdateConfig(cfg)
+			}
+			enableDeps(m, cfg.Dependencies, depth+1)
+		}
+		ds.Close()
+	}
+}
