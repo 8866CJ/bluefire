@@ -1,0 +1,417 @@
+# Bluefire practice VMs on Ian's Proxmox cluster: lab/local (VMware) ported to the Proxmox API.  PowerShell 7:
+#   . .\lab\proxmox\pve.ps1
+#   Once:     env PVE_HOST, PVE_TOKEN_ID, PVE_TOKEN_SECRET; lab\proxmox\pve.json (Get-PveInfo shows the cluster); New-PveTemplate ws2022 ; New-PveTemplate win11 ; Complete-PveTemplate <os>
+#   Build:    New-PvePracticeVms windows11-tax-hard, windows11-shelter-hard, winserver2022-files-hard, winserver2022-web-hard
+#   A round:  Start-PveRound <name>   (README + forensics report land in lab\proxmox\rounds\...)
+#             write the config from those two files, then  Invoke-PveRun <name> <config.psd1>   (score -> results.ndjson)
+. (Join-Path (Split-Path $PSScriptRoot) 'local\local.ps1')   # New-IsoFromFolder, Get-LocalState (student password), $RepoDir, $IsoDir, $VmRoot
+$ErrorActionPreference = 'Stop'
+$PveDir   = $PSScriptRoot
+$PveVmDir = Join-Path $PveDir 'vms'        # <name>.json per practice VM: parallel builds never share a state file
+$Rounds   = Join-Path $PveDir 'rounds'
+$Results  = Join-Path $PveDir 'results.ndjson'
+$CpRepo   = 'C:\Users\Admin\Claude Code\Windows hardening automation\latest'
+$CpZip    = 'https://github.com/8866CJ/cp-linux-hardening/archive/refs/heads/improve/audit-and-reports.zip'
+$CpDir    = 'cp-linux-hardening-improve-audit-and-reports\windows'
+
+# ---------- API ----------
+function Get-PveCfg {
+  # pve.json: node, storage (VM disks), isoStorage, pool, templates {win11, ws2022}, memoryMB, cores
+  # (Get-PveInfo lists what the cluster has). The host and token come from environment variables.
+  if (-not $script:PveCfg) {
+    $f = Join-Path $PveDir 'pve.json'; if (-not (Test-Path $f)) { throw "create $f first (PVE.md)" }
+    $script:PveCfg = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable
+  }
+  $script:PveCfg
+}
+function Get-PveEnv([string]$N) {   # setx values reach new shells only: also read the user scope directly (Windows)
+  $v = [Environment]::GetEnvironmentVariable($N); if (-not $v -and $IsWindows) { $v = [Environment]::GetEnvironmentVariable($N, 'User') }; $v
+}
+function Get-PveToken {
+  # The user sets these (setx); never typed in chat. Token id = user@realm!name.
+  $id = Get-PveEnv PVE_TOKEN_ID; $sec = Get-PveEnv PVE_TOKEN_SECRET
+  if ($id -notmatch '^[^@\s]+@[^!\s]+![^=\s]+$' -or -not $sec) { throw 'set PVE_HOST, PVE_TOKEN_ID (user@realm!name) and PVE_TOKEN_SECRET, then open a new shell' }
+  "$id=$sec"
+}
+function Get-PveUrl {
+  $h = Get-PveEnv PVE_HOST; if (-not $h) { throw 'set PVE_HOST (e.g. 192.168.86.42)' }
+  if ($h -notmatch '^https?://') { $h = "https://${h}:8006" }
+  $h.TrimEnd('/')
+}
+function Invoke-Pve([string]$Method, [string]$Path, [hashtable]$Body) {
+  $p = @{ Method = $Method; Uri = "$(Get-PveUrl)/api2/json$Path"; Headers = @{ Authorization = "PVEAPIToken=$(Get-PveToken)" }; SkipCertificateCheck = $true; SkipHeaderValidation = $true }
+  if ($Body) { $p.Body = $Body | ConvertTo-Json -Depth 5 -Compress; $p.ContentType = 'application/json' }
+  # Network drops (Tailscale reconnecting) are retried for up to ~10 min; answers from Proxmox itself are not.
+  for ($i = 1; ; $i++) {
+    try { return (Invoke-RestMethod @p).data }
+    catch {
+      $net = $_.Exception -is [System.Net.Http.HttpRequestException] -or $_.Exception.InnerException -is [System.Net.Sockets.SocketException] -or "$_" -match 'connection attempt failed|timed out|No such host|actively refused'
+      if (-not $net -or $_.Exception.Response -or $i -ge 40) { throw }
+      Start-Sleep 15
+    }
+  }
+}
+function Get-PveInfo {
+  # What the cluster offers, to fill pve.json: nodes (RAM/CPU), storages (content types), bridges, ISOs.
+  foreach ($n in Invoke-Pve GET '/nodes') {
+    "node $($n.node) [$($n.status)]  cpu $($n.maxcpu)  ram $([int]($n.mem / 1GB))/$([int]($n.maxmem / 1GB)) GB used"
+    if ($n.status -ne 'online') { continue }
+    Invoke-Pve GET "/nodes/$($n.node)/storage" | ForEach-Object { "  storage $($_.storage) ($($_.type)) content=$($_.content) free $([int]($_.avail / 1GB)) GB$(if ($_.shared) { ' shared' })" }
+    Invoke-Pve GET "/nodes/$($n.node)/network?type=any_bridge" | ForEach-Object { "  bridge $($_.iface) $($_.cidr)" }
+    Invoke-Pve GET "/nodes/$($n.node)/storage" | Where-Object content -match 'iso' | ForEach-Object { Invoke-Pve GET "/nodes/$($n.node)/storage/$($_.storage)/content?content=iso" } | ForEach-Object { "  iso $($_.volid)" }
+  }
+  "cluster: $((Invoke-Pve GET '/cluster/resources?type=vm' | Measure-Object).Count) VMs; PVE $((Invoke-Pve GET '/version').version)"
+}
+function Get-PveNodePath { "/nodes/$((Get-PveCfg).node)" }   # ponytail: one node; per-node templates if 4 VMs don't fit on one
+function Wait-PveTask([string]$Upid, [int]$Minutes = 30) {
+  $end = (Get-Date).AddMinutes($Minutes)
+  do { Start-Sleep 2; $s = Invoke-Pve GET "/nodes/$($Upid.Split(':')[1])/tasks/$([uri]::EscapeDataString($Upid))/status" } while ($s.status -eq 'running' -and (Get-Date) -lt $end)
+  if ($s.exitstatus -ne 'OK') { throw "Proxmox task $Upid : $($s.status) $($s.exitstatus)" }
+}
+function Send-PveFile([string]$File, [string]$Storage, [string]$Content, [string]$Name = (Split-Path $File -Leaf)) {
+  # Upload an ISO (content iso) or a disk image (content import) unless the storage already has it. Returns the volume id.
+  $vol = "${Storage}:$Content/$Name"
+  if (Invoke-Pve GET "$(Get-PveNodePath)/storage/$Storage/content?content=$Content" | Where-Object volid -eq $vol) { return $vol }
+  $h = Join-Path ([IO.Path]::GetTempPath()) "pve-hdr-$PID.txt"; Set-Content $h "Authorization: PVEAPIToken=$(Get-PveToken)"   # header file: the token stays off the command line
+  try { $r = & $(if ($IsWindows) { 'curl.exe' } else { 'curl' }) -sS -k --fail-with-body -H "@$h" -F "content=$Content" -F "filename=@$File;filename=$Name" "$(Get-PveUrl)/api2/json$(Get-PveNodePath)/storage/$Storage/upload" }
+  finally { Remove-Item $h }
+  if ($LASTEXITCODE) { throw "upload of $File failed: $r" }
+  Wait-PveTask ($r | ConvertFrom-Json).data 120
+  $vol
+}
+function Remove-PveVolume([string]$Vol) {
+  $st = $Vol.Split(':')[0]; try { Wait-PveTask (Invoke-Pve DELETE "$(Get-PveNodePath)/storage/$st/content/$([uri]::EscapeDataString($Vol))") } catch { "could not delete $Vol : $_" }
+}
+function Get-PveStatus([int]$Id) { (Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/status/current").status }
+function Wait-PveStopped([int]$Id, [int]$Minutes) {
+  $end = (Get-Date).AddMinutes($Minutes); while ((Get-PveStatus $Id) -ne 'stopped') { if ((Get-Date) -gt $end) { return $false }; Start-Sleep 15 }; $true
+}
+function Stop-PveVm([int]$Id, [switch]$Hard) {
+  if ((Get-PveStatus $Id) -eq 'stopped') { return }
+  if (-not $Hard) { try { Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/status/shutdown" @{ timeout = 300 }) 6; return } catch { } }
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/status/stop")
+}
+
+# ---------- guest agent ----------
+function Test-PveAgent([int]$Id) { try { Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/ping" | Out-Null; $true } catch { $false } }
+function Wait-PveAgent([int]$Id, [int]$Minutes = 15) {
+  $end = (Get-Date).AddMinutes($Minutes); while (-not (Test-PveAgent $Id)) { if ((Get-Date) -gt $end) { return $false }; Start-Sleep 10 }; $true
+}
+function Invoke-PveGuest([int]$Id, [string]$Script, [int]$TimeoutSec = 300) {
+  # PowerShell inside the guest as SYSTEM. Returns its output; throws if it fails. Keep $Script under ~10 KB (command line).
+  $pre = "`$ErrorActionPreference='Stop'; `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8`n"
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($pre + $Script))
+  for ($i = 1; ; $i++) {   # a busy guest (hardening run) can time the agent out: retry a few times
+    try { $r = Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/exec" @{ command = @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc) }; break }
+    catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
+  }
+  $end = (Get-Date).AddSeconds($TimeoutSec)
+  do { Start-Sleep 1; $s = try { Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/agent/exec-status?pid=$($r.pid)" } catch { if ("$_" -notmatch 'got timeout') { throw } } } until ($s.exited -or (Get-Date) -gt $end)
+  if (-not $s.exited) { throw "guest command still running after $TimeoutSec s" }
+  if ($s.exitcode) { throw "guest command exited $($s.exitcode): $($s.'err-data') $($s.'out-data')" }
+  "$($s.'out-data')".TrimEnd()
+}
+function Write-PveGuestFile([int]$Id, [string]$Path, [string]$Text) {
+  Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/file-write" @{ file = $Path; content = $Text } | Out-Null   # API limit ~60 KB
+}
+function Start-PveStudentJob([int]$Id, [string]$Tag, [string]$Script) {
+  # Run $Script as the student in an elevated PowerShell, the way the competitor pastes it. A one-shot scheduled task
+  # starts it and is deleted at once (a deleted task keeps running), so the hardening run never sees it.
+  $d = 'C:\Windows\Temp\bf-loop'
+  Invoke-PveGuest $Id "New-Item -ItemType Directory -Force $d | Out-Null; Remove-Item $d\$Tag.* -Force -ErrorAction SilentlyContinue" | Out-Null
+  Write-PveGuestFile $Id "$d\$Tag.ps1" "Remove-Item -LiteralPath `$PSCommandPath -Force`r`n& {`r`n$Script`r`n} *>&1 | Out-File -Encoding utf8 $d\$Tag.out`r`nSet-Content $d\$Tag.done 'done'`r`n"
+  $pw = Get-PveStudentPassword
+  Invoke-PveGuest $Id @"
+`$ErrorActionPreference = 'Continue'   # schtasks warns on stderr ("/ST is earlier than current time"); that is not a failure
+schtasks.exe /create /tn bf-loop-$Tag /ru $TplUser /rp '$pw' /rl highest /sc once /st 00:00 /f /tr 'cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $d\$Tag.ps1 <NUL' 2>&1 | Out-Null
+`$r = schtasks.exe /run /tn bf-loop-$Tag 2>&1; if (`$LASTEXITCODE) { throw `"schtasks /run: `$r`" }
+Start-Sleep 3
+schtasks.exe /delete /tn bf-loop-$Tag /f | Out-Null
+"@ | Out-Null
+}
+function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
+  $d = 'C:\Windows\Temp\bf-loop'; $end = (Get-Date).AddMinutes($Minutes)
+  while (-not ((Invoke-PveGuest $Id "Test-Path $d\$Tag.done") -eq 'True')) { if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15 }
+  Invoke-PveGuest $Id "Get-Content $d\$Tag.out -Raw -Encoding utf8; Remove-Item $d\$Tag.* -Force" 120
+}
+
+# ---------- templates: fresh unattended installs on the cluster (lab/fast's method; same answer file + setup as the VMware ones) ----------
+function Get-PveTemplateId([string]$Os) { (Get-PveCfg).templates[$Os] }
+function Get-PveStudentPassword { (Get-Content (Join-Path $LabDir 'practice-vms.json') -Raw | ConvertFrom-Json).studentPassword }   # every Proxmox template's student
+function New-PveTemplate([ValidateSet('win11', 'ws2022')][string]$Os) {
+  # Install from the OS ISO on colby-storage with an answer CD (student account, first-logon lab/fast/template-setup.ps1:
+  # virtio guest tools = guest agent + console clipboard, bf-launch task). Server powers off when done; Win 11 waits at the
+  # desktop for Tamper Protection to be switched off by hand. Then Complete-PveTemplate.
+  $c = Get-PveCfg; $pw = Get-PveStudentPassword; $esc = { [System.Security.SecurityElement]::Escape($args[0]) }
+  $dir = Join-Path $env:TEMP "bf-tpl-$Os"; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
+  $pe = if ($Os -eq 'win11') { $i = 0; ('BypassTPMCheck', 'BypassSecureBootCheck', 'BypassRAMCheck', 'BypassStorageCheck', 'BypassCPUCheck' | ForEach-Object { $i++; "<RunSynchronousCommand wcm:action=`"add`"><Order>$i</Order><Path>reg add HKLM\SYSTEM\Setup\LabConfig /v $_ /t REG_DWORD /d 1 /f</Path></RunSynchronousCommand>" }) -join '' } else { '' }
+  $pk = if ($Os -eq 'win11') { "<ProductKey><Key>$Win11Key</Key><WillShowUI>OnError</WillShowUI></ProductKey>" } else { '' }
+  (Get-Content (Join-Path $LabDir 'autounattend.template.xml') -Raw).
+    Replace('{{PE_COMMANDS}}', $(if ($pe) { "<RunSynchronous>$pe</RunSynchronous>" } else { '' })).Replace('{{PRODUCT_KEY}}', $pk).
+    Replace('{{IMAGE_KEY}}', $OsImage[$Os][0]).Replace('{{IMAGE_NAME}}', $OsImage[$Os][1]).Replace('{{HOST}}', "TPL-$Os".ToUpper()).
+    Replace('{{USER}}', $TplUser).Replace('{{PASSWORD}}', (& $esc $pw)).Replace('{{ADMIN_PASSWORD}}', (& $esc $pw)) | Set-Content "$dir\autounattend.xml" -Encoding utf8
+  (Get-Content (Join-Path $LabDir 'fast\template-setup.ps1') -Raw).Replace('{{USER}}', $TplUser).Replace('{{PASSWORD}}', $pw.Replace("'", "''")).
+    Replace('{{SHUTDOWN}}', $(if ($Os -eq 'win11') { '# Win 11 stays logged in so Tamper Protection can be switched off' } else { 'Stop-Computer -Force' })) | Set-Content "$dir\bf-setup.ps1" -Encoding utf8
+  $iso = Join-Path $IsoDir "bf-tplans-$Os.iso"; New-IsoFromFolder $dir $iso 'BFSETUP'; Remove-Item $dir -Recurse -Force
+  try { $ans = Send-PveFile $iso $c.isoStorage iso } finally { Remove-Item $iso }   # holds the student password
+  $id = [int](Invoke-Pve GET '/cluster/nextid')
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu" @{
+      vmid = $id; name = "tpl2-$Os"; pool = $c.pool; ostype = 'win11'; machine = 'q35'; bios = 'ovmf'; cpu = 'x86-64-v2-AES'; cores = 2; memory = 4096; balloon = 0
+      efidisk0 = "$($c.storage):1,efitype=4m,pre-enrolled-keys=1,format=qcow2"; sata0 = "$($c.storage):$(@{ win11 = 40; ws2022 = 32 }[$Os]),format=qcow2,discard=on"
+      ide2 = "$($c.isoStorage):iso/$(@{ win11 = 'win11.iso'; ws2022 = 'ws2022-eval.iso' }[$Os]),media=cdrom"; ide0 = "$ans,media=cdrom"; ide1 = "$($c.virtioIso),media=cdrom"
+      vga = 'std,clipboard=vnc'; agent = '1'; net0 = $c.net; boot = 'order=ide2;sata0' })
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
+  $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt 25) { try { Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/sendkey" @{ key = 'ret' } | Out-Null } catch { }; Start-Sleep -Milliseconds 800 }   # "Press any key to boot from CD"
+  $f = Join-Path $PveDir 'pve.json'; $j = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable; if (-not $j.newTemplates) { $j.newTemplates = @{} }; $j.newTemplates[$Os] = $id; $j | ConvertTo-Json | Set-Content $f; $script:PveCfg = $null
+  "tpl2-$Os = VM $id installing." + $(if ($Os -eq 'win11') { " In its console: 'I don't have a product key' when Setup asks; at the desktop turn Tamper Protection off; then Complete-PveTemplate win11." } else { ' It powers off when ready (~25 min): Complete-PveTemplate ws2022.' })
+}
+function Complete-PveTemplate([ValidateSet('win11', 'ws2022')][string]$Os, [int]$WaitMinutes = 60) {
+  # Wait for the install to finish (Server powers off; Win 11 is shut down here), check the guest agent was installed,
+  # drop the CDs, make it the template new practice VMs clone from, delete its answer CD.
+  $c = Get-PveCfg; $id = $c.newTemplates[$Os]
+  if ($Os -eq 'win11') {
+    if (-not (Wait-PveAgent $id 5)) { throw "tpl2-win11 (VM $id): no guest agent: setup not finished?" }
+    $tp = Invoke-PveGuest $id '(Get-MpComputerStatus).IsTamperProtected' 60
+    if ($tp -ne 'False') { throw "tpl2-win11: Tamper Protection is still on: switch it off in the console first" }
+    Stop-PveVm $id
+  }
+  elseif (-not (Wait-PveStopped $id $WaitMinutes)) { throw "tpl2-ws2022 (VM $id) still running after $WaitMinutes min: look at its console" }
+  $ans = ((Invoke-Pve GET "$(Get-PveNodePath)/qemu/$id/config").ide0 -split ',')[0]
+  Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ delete = 'ide0,ide1'; ide2 = 'none,media=cdrom'; boot = 'order=sata0' } | Out-Null
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/template")
+  if ($ans -match 'bf-tplans') { Remove-PveVolume $ans }
+  $f = Join-Path $PveDir 'pve.json'; $j = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable; $j.templates[$Os] = $id; $j | ConvertTo-Json | Set-Content $f; $script:PveCfg = $null
+  "tpl2-$Os (VM $id) is now the $Os template (pve.json)"
+}
+
+# ---------- practice VMs ----------
+function Get-PveVm([string]$Name) { $f = Join-Path $PveVmDir "$Name.json"; if (-not (Test-Path $f)) { throw "no practice VM $Name" }; Get-Content $f -Raw | ConvertFrom-Json -AsHashtable }
+function Save-PveVm([hashtable]$V) { New-Item -ItemType Directory -Force $PveVmDir | Out-Null; $V | ConvertTo-Json | Set-Content (Join-Path $PveVmDir "$($V.name).json") }
+function Get-PveVms { Get-ChildItem $PveVmDir -Filter *.json -ErrorAction SilentlyContinue | ForEach-Object { $v = Get-Content $_ -Raw | ConvertFrom-Json; [pscustomobject]@{ Name = $v.name; VmId = $v.vmid; Status = $v.status; Scenario = $v.scenario; Seed = $v.seed } } }
+
+function Get-PveToolsIso {
+  # lab/fast/run.ps1 without its final power-off: the host checks the build through the guest agent, then shuts it down.
+  $run = (Get-Content (Join-Path $LabDir 'fast\run.ps1') -Raw) -replace '(?m)^Stop-Computer -Force\s*$', '# the Proxmox host verifies the build, then powers off'
+  $bins = "$RepoDir\dist\windows\bluefire.exe", "$RepoDir\dist\windows\bluefire-engine.exe"
+  $inst = @(Get-ChildItem "$RepoDir\installers" -File -ErrorAction SilentlyContinue | Sort-Object Name)
+  $h = (@($bins | ForEach-Object { (Get-FileHash $_).Hash }) + @($inst | ForEach-Object { "$($_.Name):$($_.Length)" }) + $run) -join ''
+  $h = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($h)))).Hash.Substring(0, 8).ToLower()
+  $iso = Join-Path $IsoDir "bf-ptools-$h.iso"
+  if (-not (Test-Path $iso)) {
+    $dir = Join-Path $env:TEMP 'bf-ptools-cd'; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
+    Copy-Item $bins $dir; Set-Content "$dir\run.ps1" $run; Set-Content "$dir\bftools.txt" 'Bluefire tools CD'
+    if ($inst) { New-Item -ItemType Directory "$dir\installers" | Out-Null; Copy-Item $inst.FullName "$dir\installers" }
+    New-IsoFromFolder $dir "$iso.part" 'BFTOOLS'; Remove-Item $dir -Recurse -Force
+    Move-Item "$iso.part" $iso   # only a complete ISO gets the final name (a killed run once left a truncated one)
+  }
+  Send-PveFile $iso (Get-PveCfg).isoStorage iso
+}
+
+function New-PveScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
+  # Scenario CD (scenario with login = student, seed, coach passphrase, hostname) + answer key. Returns @{ vol; pass }.
+  $yaml = (Get-Content "$RepoDir\scenarios\$Scenario.yaml" -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
+  $tmp = Join-Path $env:TEMP "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
+  Set-Content "$tmp\scenario.yaml" $yaml -NoNewline
+  $bf = "$RepoDir\dist\windows\bluefire.exe"
+  & $bf validate "$tmp\scenario.yaml" | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
+  New-Item -ItemType Directory -Force "$RepoDir\coach-keys" | Out-Null
+  & $bf key "$tmp\scenario.yaml" --seed $Seed --format html > "$RepoDir\coach-keys\$Name.key.html"
+  $pass = [guid]::NewGuid().ToString('N')
+  $hostname = ('BF-' + ($Name -replace '^bf-', '' -replace '[^A-Za-z0-9-]', '')).ToUpper(); $hostname = $hostname.Substring(0, [Math]::Min(15, $hostname.Length)).TrimEnd('-')
+  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b') } | ConvertTo-Json | Set-Content "$tmp\meta.json"
+  $iso = Join-Path $IsoDir "bf-scen-$Name.iso"; New-IsoFromFolder $tmp $iso 'BFSCEN'; Remove-Item $tmp -Recurse -Force
+  try { $vol = Send-PveFile $iso (Get-PveCfg).isoStorage iso } finally { Remove-Item $iso }   # it holds the answers
+  @{ vol = $vol; pass = $pass }
+}
+
+$BuildProbe = @'
+$t = Get-ScheduledTask -TaskName bf-launch -ErrorAction SilentlyContinue
+$log = if (Test-Path C:\Windows\Temp\bf-build.log) { Get-Content C:\Windows\Temp\bf-build.log -Tail 400 } else { @() }
+@{ host = $env:COMPUTERNAME; launch = [bool]$t; running = ($t.State -eq 'Running'); building = (Test-Path C:\bf)
+   failed = "$(@($log | Select-String 'BF-FAILED') | Select-Object -Last 1)"; last = "$($log | Where-Object { $_ -and $_ -notmatch '^\*+$' } | Select-Object -Last 1)"   # strings: an empty pipeline would serialize as {} (truthy)
+   bluefire = (Test-Path C:\Bluefire); readme = @(Get-ChildItem C:\Users\*\Desktop\README.html -ErrorAction SilentlyContinue).Count
+   fq = @(Get-ChildItem 'C:\Users\*\Desktop\Forensics Question*.txt' -ErrorAction SilentlyContinue).Count } | ConvertTo-Json -Compress
+'@
+
+function New-PvePracticeVm {
+  param([Parameter(Mandatory)][string]$Scenario, [int]$Seed = (Get-Random -Minimum 1 -Maximum 99999), [string]$Name, [int]$TimeoutMinutes = 90)
+  $src = "$RepoDir\scenarios\$Scenario.yaml"; if (-not (Test-Path $src)) { throw "no scenario $src" }
+  if (-not $Name) { $Name = "bf-$($Scenario -replace '^(windows\d+|winserver\d+)-','' -replace '-(hard|medium|easy)$','')-s$Seed" }
+  $yaml = Get-Content $src -Raw
+  $os = if ($yaml -match 'os:\s*windows-server') { 'ws2022' } elseif ($yaml -match 'os:\s*windows') { 'win11' } else { throw 'only Windows scenarios use the templates' }
+  if (Test-Path (Join-Path $PveVmDir "$Name.json")) { throw "$Name already exists (Remove-PveVm $Name)" }
+  $tools = Get-PveToolsIso
+  $scen = New-PveScenarioIso $Scenario $Seed $Name
+
+  # Linked clone of the template. nextid can race with a parallel build: retry.
+  for ($i = 0; ; $i++) {
+    $id = [int](Invoke-Pve GET '/cluster/nextid')
+    $c = Get-PveCfg; $body = @{ newid = $id; name = $Name; pool = $c.pool; full = [int][bool]$c.fullClone }
+    if ($c.fullClone) { $body.storage = $c.storage; $body.format = 'qcow2' }
+    try { Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$(Get-PveTemplateId $os)/clone" $body) 30; break }
+    catch { if ($i -ge 5 -or "$_" -notmatch 'already exists|lock') { throw }; Start-Sleep (Get-Random -Minimum 2 -Maximum 8) }
+  }
+  Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ ide2 = "$tools,media=cdrom"; ide3 = "$($scen.vol),media=cdrom"; memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores; boot = 'order=sata0' } | Out-Null
+  $v = @{ name = $Name; vmid = $id; os = $os; scenario = $Scenario; seed = $Seed; coachDebugPassphrase = $scen.pass; scenVol = $scen.vol; key = "coach-keys\$Name.key.html"; status = 'building'; created = (Get-Date).ToString('o') }
+  Save-PveVm $v
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
+  "$Name (VM $id, seed $Seed) building..."
+  Complete-PvePracticeVm $Name $TimeoutMinutes
+}
+
+function Complete-PvePracticeVm([string]$Name, [int]$TimeoutMinutes = 90) {
+  # Drive the build (bf-launch: run 1 renames + reboots, run 2 builds) and accept it only when the guest shows a real
+  # build: bf-launch gone (run.ps1 deletes it on success), C:\Bluefire, README.html and the Forensics Question files.
+  # A power-off or a quiet VM is not proof (a VMware build once powered off after 6 min with nothing built).
+  $v = Get-PveVm $Name; $id = $v.vmid; $t0 = Get-Date; $end = $t0.AddMinutes($TimeoutMinutes); $kick = [datetime]::MinValue
+  $wantFq = $v.scenario -and ((Get-Content "$RepoDir\scenarios\$($v.scenario).yaml" -Raw) -match '(?m)^\s*forensics:')
+  while ($true) {
+    if ((Get-Date) -gt $end) { $v.status = 'timeout'; Save-PveVm $v; return "$Name : no finished build after $TimeoutMinutes min (Watch-PveVm $Name)" }
+    $p = try { Invoke-PveGuest $id $BuildProbe 60 | ConvertFrom-Json } catch { $null }   # null: booting / rebooting
+    if ($p.failed) { $v.status = 'failed'; $v.error = $p.failed; Save-PveVm $v; return "$Name FAILED: $($p.failed)  (VM left running; Watch-PveVm $Name)" }
+    if ($p -and -not $p.launch) {
+      if ($p.bluefire -and $p.readme -and (-not $wantFq -or $p.fq)) { break }
+      $v.status = 'failed'; $v.error = "bf-launch is gone but the build is incomplete: $($p | ConvertTo-Json -Compress)"; Save-PveVm $v
+      return "$Name FAILED: $($v.error)"
+    }
+    # The startup trigger usually fires by itself; nudge it when nothing runs (as the VMware lab does).
+    if ($p -and -not $p.running -and -not $p.building -and ((Get-Date) - $kick).TotalMinutes -gt 4) {
+      $kick = Get-Date; try { Invoke-PveGuest $id 'schtasks.exe /run /tn bf-launch | Out-Null' 30 | Out-Null } catch { }
+    }
+    Start-Sleep 30
+  }
+  # tpl2-win11 may carry a one-shot helper task from making the template (it opened Defender settings): not part of the image.
+  try { Invoke-PveGuest $id 'schtasks.exe /delete /tn bf-open-tp /f 2>$null | Out-Null; $true' 60 | Out-Null } catch { }
+  "$Name built in $([int]((Get-Date) - $t0).TotalMinutes) min ($($p.fq) forensics questions); shutting down..."
+  Stop-PveVm $id
+  if ((Get-PveStatus $id) -ne 'stopped') { throw "$Name did not shut down" }
+  Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ delete = 'ide2,ide3' } | Out-Null
+  Remove-PveVolume $v.scenVol
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/snapshot" @{ snapname = 'practice' })
+  $v.status = 'ready'; $v.buildMinutes = [int]((Get-Date) - [datetime]$v.created).TotalMinutes; Save-PveVm $v
+  "DONE: $Name ready (snapshot 'practice'). Key: $($v.key)"
+}
+
+function Resume-PvePracticeVms([string[]]$Names, [int]$TimeoutMinutes = 90) {
+  # Pick builds back up (e.g. after this shell died), one job each.
+  $me = Join-Path $PveDir 'pve.ps1'
+  $jobs = foreach ($n in $Names) { Start-Job -Name $n { . $using:me; Complete-PvePracticeVm $using:n $using:TimeoutMinutes } }
+  $jobs | Receive-Job -Wait -AutoRemoveJob
+}
+
+function New-PvePracticeVms([string[]]$Scenarios, [int]$TimeoutMinutes = 90) {
+  # Build several at once, one PowerShell job each (4 fit the cluster budget in pve.json).
+  $me = Join-Path $PveDir 'pve.ps1'
+  Get-PveToolsIso | Out-Null   # upload the tools CD once, before the jobs race for it
+  $jobs = foreach ($s in $Scenarios) { Start-Job -Name $s { . $using:me; New-PvePracticeVm $using:s -TimeoutMinutes $using:TimeoutMinutes } }
+  $jobs | Receive-Job -Wait -AutoRemoveJob
+}
+
+function Watch-PveVm([string]$Name, [int]$Lines = 15) {
+  $id = (Get-PveVm $Name).vmid
+  "$Name (VM $id): $(Get-PveStatus $id)"
+  try { Invoke-PveGuest $id "if (Test-Path C:\Windows\Temp\bf-build.log) { Get-Content C:\Windows\Temp\bf-build.log -Tail $Lines } else { '(no build log)' }" 60 } catch { '(guest agent not answering)' }
+}
+
+function Remove-PveVm([string]$Name) {
+  $v = Get-PveVm $Name; $id = $v.vmid
+  try { Stop-PveVm $id -Hard; Wait-PveTask (Invoke-Pve DELETE "$(Get-PveNodePath)/qemu/$($id)?purge=1&destroy-unreferenced-disks=1") } catch { if ("$_" -notmatch 'does not exist') { throw } }
+  if ($v.status -ne 'ready' -and $v.scenVol) { Remove-PveVolume $v.scenVol }
+  Remove-Item (Join-Path $PveVmDir "$Name.json")
+  "deleted $Name"
+}
+
+# ---------- a round ----------
+function Get-PveReport([int]$Id) { Invoke-PveGuest $Id '(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/report).Content' 60 | ConvertFrom-Json }
+
+function Start-PveRound([string]$Name) {
+  # Revert to 'practice', boot, press Start round once the engine is ready, read the README and run paste 1 (download the
+  # scripts + Forensics-Report) as the student. Leaves readme.txt and report.txt in a new rounds\ folder.
+  $v = Get-PveVm $Name; $id = $v.vmid
+  if ($v.status -notin 'ready', 'played') { throw "$Name is $($v.status), not ready" }
+  Stop-PveVm $id -Hard
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/snapshot/practice/rollback")
+  Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores } | Out-Null
+  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
+  if (-not (Wait-PveAgent $id 15)) { throw "$Name : guest agent never came up" }
+  $end = (Get-Date).AddMinutes(20)
+  do { Start-Sleep 15; $r = try { Invoke-PveGuest $id '(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/round).Content' 30 | ConvertFrom-Json } catch { $null } } until ($r.ready -or (Get-Date) -gt $end)
+  if (-not $r.ready) { throw "$Name : the engine was not ready after 20 min" }
+  # The Start round button is a plain form POST to /start from 127.0.0.1 (no team ID on these scenarios).
+  if ($r.gated -and -not $r.started) { Invoke-PveGuest $id "Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8640/start -Body @{ team = '' } | Out-Null" 60 | Out-Null }
+  $t0 = Get-Date
+  $dir = Join-Path $Rounds ("$Name-{0:yyyyMMdd-HHmmss}" -f $t0); New-Item -ItemType Directory -Force $dir | Out-Null
+  $html = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\README.html | Select-Object -First 1).FullName -Raw -Encoding utf8' 60
+  Set-Content "$dir\readme.html" $html
+  Set-Content "$dir\readme.txt" ([Net.WebUtility]::HtmlDecode(($html -replace '(?s)<(script|style).*?</\1>', '' -replace '<(br|/p|/li|/h\d|/tr|/div)[^>]*>', "`n" -replace '<li[^>]*>', '  - ' -replace '<[^>]+>', '' -replace '(\r?\n\s*){3,}', "`n`n")).Trim())
+  Start-PveStudentJob $id forensics "cd `$HOME\Desktop; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iwr $CpZip -OutFile cp.zip -UseBasicParsing; Expand-Archive cp.zip . -Force; cd $CpDir; powershell -ExecutionPolicy Bypass -File .\Forensics-Report.ps1"
+  $out = Wait-PveStudentJob $id forensics 20
+  Set-Content "$dir\forensics.out" $out
+  Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force' 60 |
+    Set-Content "$dir\report.txt"
+  @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir\round.json"
+  $v.status = 'playing'; $v.round = $dir; Save-PveVm $v
+  "README: $dir\readme.txt"
+  "Report: $dir\report.txt"
+  "Next: write the config from those two files, then  Invoke-PveRun $Name <config.psd1>"
+}
+
+function Get-PveMisses([string]$DebugHtml) {
+  # Rows of the coach debug view ("every check") that are not fully earned, and active penalties.
+  [regex]::Matches($DebugHtml, '<tr><td>([^<]*)<br><small>([^<]*)</small><br>(.*?)</td><td class="[^"]*">([^<]*)</td><td>(-?\d+)</td><td>(-?\d+)</td>') |
+    Where-Object { [int]$_.Groups[5].Value -lt 0 -or ([int]$_.Groups[6].Value -gt 0 -and [int]$_.Groups[5].Value -lt [int]$_.Groups[6].Value) } |
+    ForEach-Object { '{0} [{1}] {2}: {3}/{4}' -f $_.Groups[1].Value, $_.Groups[4].Value, [Net.WebUtility]::HtmlDecode($_.Groups[3].Value), $_.Groups[5].Value, $_.Groups[6].Value }
+}
+
+function Invoke-PveRun([string]$Name, [string]$Config, [int]$SettleMinutes = 6, [string]$Note = '') {
+  # Paste 2 as the student: write the config (base64, as the one-paste command does) and run CP-Run.ps1 -ForensicsDone.
+  # Then wait for the score to reach max or stop moving, collect timings/errors/misses and append to results.ndjson.
+  $v = Get-PveVm $Name; $id = $v.vmid; $dir = $v.round; $rj = Get-Content "$dir\round.json" -Raw | ConvertFrom-Json
+  $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $Config)))
+  Copy-Item $Config "$dir\cp-config.psd1"
+  $t1 = Get-Date
+  Start-PveStudentJob $id run "cd `$HOME\Desktop\$CpDir; [IO.File]::WriteAllBytes(`"`$PWD\cp-config.psd1`",[Convert]::FromBase64String('$b64')); powershell -ExecutionPolicy Bypass -File .\CP-Run.ps1 -ForensicsDone"
+  Wait-PveStudentJob $id run 45 | Set-Content "$dir\run.out"
+  $runSec = [int]((Get-Date) - $t1).TotalSeconds
+  Complete-PveRun $Name $runSec $SettleMinutes $Note
+}
+
+function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 6, [string]$Note = '') {
+  # After paste 2: wait for the score to reach max or stop moving, collect, append to results.ndjson. Re-runnable.
+  $v = Get-PveVm $Name; $id = $v.vmid; $dir = $v.round; $rj = Get-Content "$dir\round.json" -Raw | ConvertFrom-Json
+  if (-not $RunSec -and (Test-Path "$dir\run.out")) { $RunSec = [int]((Get-Item "$dir\run.out").LastWriteTime - (Get-Item "$dir\cp-config.psd1").LastWriteTime).TotalSeconds }
+  $runSec = $RunSec
+
+  # Background windows (app updates, features, Defender scan) keep scoring after the main run: wait until max or quiet.
+  $last = $null; $since = Get-Date; $hardEnd = (Get-Date).AddMinutes(30)
+  do {
+    Start-Sleep 30
+    $rep = try { Get-PveReport $id } catch { $null }; if (-not $rep) { continue }
+    $sig = "$($rep.points)/$($rep.penalties)"; if ($sig -ne $last) { $last = $sig; $since = Get-Date }
+  } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
+  $rep | ConvertTo-Json -Depth 6 | Set-Content "$dir\score.json"
+
+  # Run log [t] timings, CP-Errors, coach debug view (misses: diagnosis only, after the run).
+  $guest = Invoke-PveGuest $id @"
+`$w = Join-Path (Get-ChildItem C:\Users\*\Desktop\$CpDir -Directory | Select-Object -First 1).FullName ''
+`$log = Get-ChildItem `$w -Filter 'cp-log-*.txt' | Sort-Object LastWriteTime | Select-Object -Last 1
+`$err = Get-ChildItem C:\Users\*\Desktop\CP-Errors-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1
+`$dbg = (Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8640/debug -Body @{ pass = '$($v.coachDebugPassphrase)' }).Content
+@{ log = if (`$log) { Get-Content `$log.FullName -Raw -Encoding utf8 }; errors = if (`$err) { Get-Content `$err.FullName -Raw -Encoding utf8 }; debug = `$dbg } | ConvertTo-Json -Compress
+"@ 180 | ConvertFrom-Json
+  Set-Content "$dir\cp-log.txt" $guest.log; Set-Content "$dir\cp-errors.txt" $guest.errors; Set-Content "$dir\debug.html" $guest.debug
+  $misses = @(Get-PveMisses $guest.debug)
+  $timings = @("$($guest.log)" -split "`r?`n" | Where-Object { $_ -match '^\[t\]' } | ForEach-Object { $_.Trim() })
+  $commit = git -C $CpRepo rev-parse --short HEAD
+  $row = [ordered]@{
+    ts = (Get-Date).ToString('o'); name = $Name; scenario = $v.scenario; seed = $v.seed; os = $v.os
+    score = $rep.points + $rep.penalties; points = $rep.points; penalties = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored
+    pct = if ($rep.max) { [math]::Round(100 * ($rep.points + $rep.penalties) / $rep.max, 1) } else { 0 }
+    roundSec = $rep.elapsed; forensicsSec = $rj.forensicsSec; runSec = $runSec; totalSec = [int]((Get-Date) - [datetime]$rj.started).TotalSeconds
+    timings = $timings; misses = $misses; scriptsCommit = $commit; note = $Note; dir = $dir
+  }
+  $row | ConvertTo-Json -Compress -Depth 4 | Add-Content $Results
+  $v.status = 'played'; Save-PveVm $v
+  "$Name : $($row.score)/$($row.max) ($($row.pct)%)  round $([int]($rep.elapsed / 60)) min, run $([int]($runSec / 60)) min"
+  if ($misses) { 'MISSES:'; $misses | ForEach-Object { "  $_" } }
+}

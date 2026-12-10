@@ -1,0 +1,127 @@
+# Live view of the Bluefire VMs on Proxmox: node load, every VM's CPU/RAM/IO, build progress + ETA, what the
+# automated round is doing right now, the live score, and the latest results.  Ctrl+C to stop.
+#   & .\lab\proxmox\watch.ps1            (PowerShell 7; a wide window, 140+ columns, looks best)
+. (Join-Path $PSScriptRoot 'pve.ps1')
+$ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$DiskLimitGB = 300   # Ian counts declared disk
+
+function Bar([double]$Pct, [int]$W = 20) { $n = [int][Math]::Round([Math]::Max(0, [Math]::Min(100, $Pct)) / 100 * $W); ('█' * $n) + ('░' * ($W - $n)) }
+function Rate($Now, $Prev, $Secs) { if ($null -eq $Prev -or $Secs -le 0) { 0 } else { [Math]::Max(0, ($Now - $Prev) / 1MB / $Secs) } }
+function Span([TimeSpan]$T) { if ($T.TotalHours -ge 1) { '{0}h{1:00}m' -f [int][Math]::Floor($T.TotalHours), $T.Minutes } else { '{0}m{1:00}s' -f $T.Minutes, $T.Seconds } }
+$checks = @{}
+function Get-TotalChecks([string]$Scenario) {
+  if (-not $checks.ContainsKey($Scenario)) {
+    $o = & "$RepoDir\dist\windows\bluefire.exe" validate "$RepoDir\scenarios\$Scenario.yaml" 2>&1 | Out-String
+    $checks[$Scenario] = if ($o -match '(\d+) checks') { [int]$matches[1] } else { 0 }
+  }
+  $checks[$Scenario]
+}
+
+# One guest-agent call per VM visit: build log tail, round-loop step, hardening log tail, live score.
+$GuestProbe = @'
+$ErrorActionPreference = 'SilentlyContinue'
+$b = 'C:\Windows\Temp\bf-build.log'; $L = 'C:\Windows\Temp\bf-loop'
+$build = if (Test-Path $b) { @(Get-Content $b | Where-Object { $_ -and $_ -notmatch '^\*+$|Version|PSEdition|PSCompatible|Serialization|WSManStack|PSRemoting|CLRVersion|^Start time|^Username|^RunAs|^Configuration|^Machine|^Host Application|^Process ID|transcript|^End time' }) } else { @() }
+$step = if ((Test-Path "$L\run.out") -and -not (Test-Path "$L\run.done")) { 'run' } elseif ((Test-Path "$L\forensics.out") -and -not (Test-Path "$L\forensics.done")) { 'forensics' } else { '' }
+$w = Get-ChildItem C:\Users\*\Desktop\cp-linux-hardening-*\windows -Directory | Select-Object -First 1
+$log = if ($w) { Get-ChildItem $w.FullName -Filter 'cp-log-*.txt' | Sort-Object LastWriteTime | Select-Object -Last 1 }
+$cp = if ($log) { @(Get-Content $log.FullName | Where-Object { $_ -match '^\[[+!*t]\]' } | ForEach-Object { [string]$_ }) } else { @() }
+$rep = try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/report -TimeoutSec 4).Content | ConvertFrom-Json } catch { $null }
+@{ checks = @($build | Where-Object { $_ -match '^== \S+ \([^)]+\)$' -and $_ -notmatch '^== (accounts|README|scoring engine|cleanup)' }).Count
+   stage = @($build | Where-Object { $_ -match '^== (accounts|README|scoring engine|cleanup)' } | Select-Object -Last 1) -join ''
+   failed = @($build | Where-Object { $_ -match 'BF-FAILED' } | Select-Object -Last 1) -join ''
+   tail = @($build | Select-Object -Last 3 | ForEach-Object { [string]$_ }); step = $step
+   cpFixed = @($cp -match '^\[\+\]').Count; cpWarn = @($cp -match '^\[!\]').Count
+   cpLast = @($cp -notmatch '^\[t\]' | Select-Object -Last 2)
+   score = if ($rep) { @{ p = $rep.points; pen = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored; el = $rep.elapsed; lim = $rep.time_limit; wait = [bool]$rep.waiting; seq = $rep.seq } } } | ConvertTo-Json -Compress -Depth 4
+'@
+
+$prev = @{}; $guest = @{}; $guestAt = @{}; $rr = 0; $tick = 0; $spin = '◐◓◑◒'
+while ($true) {
+  $now = Get-Date; $lines = [Collections.Generic.List[object]]::new()
+  function Add([string]$T, [string]$C = 'Gray') { $lines.Add([pscustomobject]@{ T = $T; C = $C }) }
+  try {
+    $c = Get-PveCfg
+    $node = Invoke-Pve GET "$(Get-PveNodePath)/status"
+    $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -eq $c.pool } | Sort-Object vmid)
+    $err = $null
+  } catch { $err = "$_" }
+  $vms = @{}; foreach ($v in Get-PveVms) { $vms[[int]$v.VmId] = Get-PveVm $v.Name }
+
+  if ($err) { Add "  Proxmox not answering: $($err.Substring(0, [Math]::Min(100, $err.Length)))   (Tailscale down?)" 'Red' }
+  else {
+    $cpu = $node.cpu * 100; $mem = 100 * $node.memory.used / $node.memory.total
+    $decl = ($res | Measure-Object maxdisk -Sum).Sum / 1GB
+    Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   declared disk {7} {8:N0}/{9} GB" -f $c.node, (Bar $cpu 15), $cpu, (Bar $mem 15), $mem, ($node.memory.used / 1GB), ($node.memory.total / 1GB), (Bar (100 * $decl / $DiskLimitGB) 10), $decl, $DiskLimitGB) $(if ($decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
+    Add ''
+
+    # Guest data: one running practice VM per refresh (agent calls take a few seconds each).
+    $running = @($res | Where-Object { $_.status -eq 'running' -and $vms.ContainsKey([int]$_.vmid) })
+    if ($running) {
+      $pick = $running[$rr % $running.Count]; $rr++
+      try { $guest[[int]$pick.vmid] = Invoke-PveGuest $pick.vmid $GuestProbe 25 | ConvertFrom-Json; $guestAt[[int]$pick.vmid] = $now } catch { }
+    }
+
+    foreach ($r in $res) {
+      $id = [int]$r.vmid; $p = $prev[$id]; $secs = if ($p) { ($now - $p.At).TotalSeconds } else { 0 }
+      $dr = Rate ($r.diskread + $r.diskwrite) $p.Disk $secs; $nr = Rate ($r.netin + $r.netout) $p.Net $secs
+      $prev[$id] = @{ At = $now; Disk = $r.diskread + $r.diskwrite; Net = $r.netin + $r.netout }
+      $v = $vms[$id]
+      $label = if ($r.template) { 'template' } elseif ($v) { $v.status } else { '' }
+      if ($r.status -ne 'running') {
+        Add ("  {0,-4} {1,-18} ○ off   {2,-46} {3}" -f $id, $r.name, '', $label) $(if ($label -in 'ready', 'played', 'template') { 'DarkGreen' } else { 'DarkYellow' })
+        continue
+      }
+      $vc = $r.cpu * 100
+      $color = switch ($label) { 'building' { 'Yellow' } 'playing' { 'Magenta' } 'failed' { 'Red' } default { 'Green' } }
+      Add ("  {0,-4} {1,-18} ● on   cpu {2} {3,3:N0}%  ram {4,4:N1}G  disk {5,5:N1} MB/s  net {6,5:N1} MB/s  up {7,-7} {8}" -f $id, $r.name, (Bar $vc 12), $vc, ($r.mem / 1GB), $dr, $nr, (Span ([TimeSpan]::FromSeconds($r.uptime))), $label) $color
+      if (-not $v) { continue }
+      $g = $guest[$id]
+      $age = if ($guestAt[$id]) { ' ({0:N0}s ago)' -f ($now - $guestAt[$id]).TotalSeconds } else { '' }
+      if (-not $g) { Add "         … waiting for the guest agent (booting or rebooting)" 'DarkGray'; continue }
+
+      if ($v.status -eq 'building') {
+        $total = Get-TotalChecks $v.scenario; $el = $now - [datetime]$v.created
+        $pct, $what = if ($g.failed) { 100, 'FAILED' }
+          elseif ($g.stage -match 'cleanup') { 97, 'cleanup' } elseif ($g.stage -match 'scoring engine') { 94, 'installing the scoring engine' }
+          elseif ($g.stage -match 'README') { 92, 'writing the README' }
+          elseif ($g.checks) { (35 + [int](55 * $g.checks / [Math]::Max($total, $g.checks))), ('check {0}/{1}' -f $g.checks, $total) }
+          elseif ($g.stage -match 'accounts') { 33, 'creating accounts' }
+          elseif (@($g.tail).Count) { [int][Math]::Min(30, 2 * $el.TotalMinutes), 'rename / IIS / starting the build' }
+          else { [int][Math]::Min(25, 2 * $el.TotalMinutes), 'booting, waiting for bf-launch' }
+        $left = if ($pct -ge 35 -and $pct -lt 100) { [TimeSpan]::FromMinutes($el.TotalMinutes / $pct * (100 - $pct)) } else { [TimeSpan]::FromMinutes([Math]::Max(1, 25 - $el.TotalMinutes)) }
+        Add ("         build  {0} {1,3}%  {2,-34} {3} elapsed   ~{4} left (done ~{5:HH:mm}){6}" -f (Bar $pct 30), $pct, $what, (Span $el), (Span $left), ($now + $left), $age) $(if ($g.failed) { 'Red' } else { 'Cyan' })
+        foreach ($l in @($g.tail)) { Add ('           ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ($l -match 'FAIL|error') { 'Red' } else { 'DarkGray' }) }
+        continue
+      }
+      if ($g.step -eq 'forensics') { Add "         round  ▶ paste 1: downloading the scripts + Forensics-Report (as student)$age" 'Magenta' }
+      elseif ($g.step -eq 'run') {
+        Add ("         round  ▶ paste 2: CP-Run.ps1 -ForensicsDone   {0} fixed  {1} warnings{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta'
+        foreach ($l in @($g.cpLast)) { Add ('           ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ("$l" -match '^\[!\]') { 'DarkYellow' } else { 'DarkGray' }) }
+      }
+      if ($g.score) {
+        $s = $g.score; $sc = $s.p + $s.pen; $pct = if ($s.max) { 100 * $sc / $s.max } else { 0 }
+        $clock = if ($s.wait) { 'round NOT STARTED' } else { 'round {0}{1}' -f (Span ([TimeSpan]::FromSeconds($s.el))), $(if ($s.lim) { " / $($s.lim)m" } else { '' }) }
+        Add ("         score  {0} {1,3:N0}%  {2}/{3} pts  issues {4}/{5}  penalties {6}  pass #{7}  {8}" -f (Bar $pct 30), $pct, $sc, $s.max, $s.found, $s.scored, $s.pen, $s.seq, $clock) $(if ($pct -ge 100) { 'Green' } elseif ($s.pen) { 'Yellow' } else { 'White' })
+      }
+      else { Add "         score  (engine not answering yet: first scoring pass running)" 'DarkGray' }
+    }
+  }
+
+  Add ''
+  Add '  latest results' 'Cyan'
+  $rows = @(Get-Content $Results -ErrorAction SilentlyContinue | Select-Object -Last 6 | ForEach-Object { $_ | ConvertFrom-Json })
+  if (-not $rows) { Add '    (none yet)' 'DarkGray' }
+  foreach ($x in $rows) {
+    Add ("    {0:MM-dd HH:mm}  {1,-18} {2} {3,5:N1}%  {4,3}/{5,-3}  round {6,-7} run {7,-7} misses {8}" -f [datetime]$x.ts, $x.name, (Bar $x.pct 15), $x.pct, $x.score, $x.max, (Span ([TimeSpan]::FromSeconds($x.roundSec))), (Span ([TimeSpan]::FromSeconds($x.runSec))), @($x.misses).Count) $(if ($x.pct -ge 100) { 'Green' } else { 'Yellow' })
+  }
+
+  try { [Console]::CursorVisible = $false } catch { }
+  Clear-Host
+  Write-Host ("  Bluefire on Proxmox  {0}  {1}   refresh ~5 s · guest details rotate one VM per refresh · Ctrl+C to stop" -f $now.ToString('HH:mm:ss'), $spin[$tick % 4]) -ForegroundColor Cyan
+  Write-Host ''
+  foreach ($o in $lines) { Write-Host $o.T -ForegroundColor $o.C }
+  $tick++
+  Start-Sleep 5
+}

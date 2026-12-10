@@ -1,0 +1,20 @@
+{
+  "node": "Focusrite",
+  "storage": "colby-storage",
+  "isoStorage": "colby-storage",
+  "pool": "colby-pool",
+  "net": "e1000e,bridge=vmbr0,tag=50",
+  "virtioIso": "colby-storage:iso/virtio-win-0.1.302.iso",
+  "templates": {
+    "ws2022": 120,
+    "win11": 121
+  },
+  "studentFrom": "fast",
+  "memoryMB": 8192,
+  "cores": 2,
+  "fullClone": false,
+  "newTemplates": {
+    "ws2022": 120,
+    "win11": 121
+  }
+}
