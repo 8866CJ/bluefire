@@ -314,11 +314,11 @@
 - How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
 - Planted by the build: install package qBittorrent
 
-### 43. Prohibited software Nmap removed — +5 pts
+### 43. Removed prohibited file ~/Downloads/nmap-7.98-win32.zip — +5 pts
 
-- Check: `no-nmap` (`program.prohibited`, Packages and malware)
-- How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
-- Planted by the build: install package Nmap
+- Check: `no-nmap` (`file.prohibited`, Files and permissions)
+- How to fix: Delete ~/Downloads/nmap-7.98-win32.zip. Non-work media and files that expose passwords or personal data are not allowed on company machines.
+- Planted by the build: create prohibited file at ~/Downloads/nmap-7.98-win32.zip
 
 ### 44. Removed plaintext password list ~delwyn/Desktop/grower-ftp-logins.txt — +4 pts
 

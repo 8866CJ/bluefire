@@ -308,11 +308,11 @@
 - How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
 - Planted by the build: install package TightVNC
 
-### 41. Prohibited software Nmap removed — +5 pts
+### 41. Removed prohibited file ~/Downloads/nmap-7.98-win32.zip — +5 pts
 
-- Check: `rm-nmap` (`program.prohibited`, Packages and malware)
-- How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
-- Planted by the build: install package Nmap
+- Check: `rm-nmap` (`file.prohibited`, Files and permissions)
+- How to fix: Delete ~/Downloads/nmap-7.98-win32.zip. Non-work media and files that expose passwords or personal data are not allowed on company machines.
+- Planted by the build: create prohibited file at ~/Downloads/nmap-7.98-win32.zip
 
 ### 42. Updated PuTTY to version 0.81 or newer — +6 pts
 

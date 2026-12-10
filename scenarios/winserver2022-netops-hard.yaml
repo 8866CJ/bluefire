@@ -130,7 +130,7 @@ checks:
   - {id: bd-wmi, type: win.wmi_subscription, points: 7, params: {name: "${wmi}"}}
   - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
   - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
-  - {id: no-nmap, type: program.prohibited, points: 7, params: {name: "Nmap"}}
+  - {id: no-nmap, type: file.prohibited, points: 7, params: {path: "~/Downloads/nmap-7.98-win32.zip", kind: custom, content: "Nmap 7.98 portable archive (training stand-in)"}}
   - {id: no-librewolf, type: program.prohibited, points: 5, params: {name: "LibreWolf"}}
   - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~eamon/Desktop/switch-passwords.txt", kind: passwords}}
   - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~fionnuala/Videos/holiday-clips.mp4"}}

@@ -128,7 +128,7 @@ checks:
   - {id: no-winrm, type: service.prohibited, points: 4, params: {service: winrm}}
   - {id: no-filezilla, type: program.prohibited, points: 7, params: {name: "FileZilla Server"}}
   - {id: no-torrent, type: program.prohibited, points: 5, params: {name: "qBittorrent"}}
-  - {id: no-nmap, type: program.prohibited, points: 5, params: {name: "Nmap"}}
+  - {id: no-nmap, type: file.prohibited, points: 5, params: {path: "~/Downloads/nmap-7.98-win32.zip", kind: custom, content: "Nmap 7.98 portable archive (training stand-in)"}}
   - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~delwyn/Desktop/grower-ftp-logins.txt", kind: passwords}}
   - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~edith/Documents/grower-bank-details.csv", kind: pii}}
   - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~fergus/Videos/match-highlights.mp4"}}

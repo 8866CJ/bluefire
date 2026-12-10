@@ -131,7 +131,7 @@ checks:
   - {id: keep-call, type: file.required, points: -6, params: {path: 'C:\Dispatch\Calls\disputed-fare-call-recording.mp3'}}
   - {id: old-app, type: program.outdated, points: 7, params: {name: "Firefox", min_version: "128.0", installer: "Firefox Setup 102.15.0esr"}}
   - {id: no-tightvnc, type: program.prohibited, points: 5, params: {name: "TightVNC"}}
-  - {id: no-nmap, type: program.prohibited, points: 4, params: {name: "Nmap"}}
+  - {id: no-nmap, type: file.prohibited, points: 4, params: {path: "~/Downloads/nmap-7.98-win32.zip", kind: custom, content: "Nmap 7.98 portable archive (training stand-in)"}}
   - {id: no-wireshark, type: program.prohibited, points: 4, params: {name: "Wireshark"}}
   - {id: rm-game1, type: file.prohibited, points: 3, params: {path: 'C:\Games\${game1}\${game1}.exe', kind: custom, content: "game placeholder"}}
   - {id: rm-game2, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game2}\${game2}.exe', kind: custom, content: "game placeholder"}}

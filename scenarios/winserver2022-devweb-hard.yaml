@@ -134,7 +134,7 @@ checks:
   - {id: bd-ifeo, type: win.ifeo_debugger, points: 7, params: {binary: "${ifeo}"}}
   - {id: no-remreg, type: service.prohibited, points: 4, params: {service: remote-registry}}
   - {id: rm-tightvnc, type: program.prohibited, points: 6, params: {name: "TightVNC"}}
-  - {id: rm-nmap, type: program.prohibited, points: 5, params: {name: "Nmap"}}
+  - {id: rm-nmap, type: file.prohibited, points: 5, params: {path: "~/Downloads/nmap-7.98-win32.zip", kind: custom, content: "Nmap 7.98 portable archive (training stand-in)"}}
   - {id: old-putty, type: program.outdated, points: 6, params: {name: "PuTTY", min_version: "0.81", installer: "putty-64bit-0.70-installer"}}
   - {id: old-npp, type: program.outdated, points: 6, params: {name: "Notepad++", min_version: "8.6", installer: "npp.7.9.5.Installer.x64"}}
   - {id: rm-keys, type: file.prohibited, points: 4, params: {path: "~barnaby/Desktop/deploy-credentials.txt", kind: passwords}}

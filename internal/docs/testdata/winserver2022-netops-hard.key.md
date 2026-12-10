@@ -320,11 +320,11 @@
 - How to fix: The README does not list winrm as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; Windows: set Startup type to Disabled and stop it).
 - Planted by the build: ensure service winrm is enabled and running
 
-### 44. Prohibited software Nmap removed — +7 pts
+### 44. Removed prohibited file ~/Downloads/nmap-7.98-win32.zip — +7 pts
 
-- Check: `no-nmap` (`program.prohibited`, Packages and malware)
-- How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
-- Planted by the build: install package Nmap
+- Check: `no-nmap` (`file.prohibited`, Files and permissions)
+- How to fix: Delete ~/Downloads/nmap-7.98-win32.zip. Non-work media and files that expose passwords or personal data are not allowed on company machines.
+- Planted by the build: create prohibited file at ~/Downloads/nmap-7.98-win32.zip
 
 ### 45. Prohibited software LibreWolf removed — +5 pts
 
