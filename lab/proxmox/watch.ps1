@@ -69,29 +69,33 @@ while ($true) {
       try { $guest[[int]$pick.vmid] = Invoke-PveGuest $pick.vmid $GuestProbe 25 | ConvertFrom-Json; $guestAt[[int]$pick.vmid] = $now } catch { }
     }
 
+    $blocks = [Collections.Generic.List[object]]::new(); $tpls = @(); $outer = $lines
     foreach ($r in $res) {
+      $lines = $outer
       $id = [int]$r.vmid; $p = $prev[$id]; $secs = if ($p) { ($now - $p.At).TotalSeconds } else { 0 }
       $dr = Rate ($r.diskread + $r.diskwrite) $p.Disk $secs; $nr = Rate ($r.netin + $r.netout) $p.Net $secs
       $prev[$id] = @{ At = $now; Disk = $r.diskread + $r.diskwrite; Net = $r.netin + $r.netout }
       $v = $vms[$id]
       if (-not $v -and -not $r.template -and $r.name -match '^bf-(.+)-s(\d+)$') {   # made by another machine's pipeline: no state file here
-        $key = $matches[1]; $sc = Get-ChildItem "$RepoDir\scenarios" -Filter "*-$key-*.yaml" -ErrorAction SilentlyContinue | Select-Object -First 1
+        $key = $matches[1]; $sc = Get-ChildItem "$RepoDir\scenarios" -Filter "win*-$key-*.yaml" -ErrorAction SilentlyContinue | Sort-Object { $_.Name -notmatch '-hard' } | Select-Object -First 1   # Proxmox runs the Windows ones
         $g0 = $guest[$id]
-        $st = if (-not $g0) { 'other host' } elseif ($g0.launch -and -not $g0.bluefire) { 'building' } elseif ($g0.step) { 'playing' } else { 'built' }
+        $st = if (-not $g0) { 'checking…' } elseif ($g0.launch -and -not $g0.bluefire) { 'building' } elseif ($g0.step -or ($g0.score -and -not $g0.score.wait)) { 'playing' } else { 'built' }   # round clock running = playing
         $v = @{ name = $r.name; scenario = $(if ($sc) { $sc.BaseName } else { '' }); status = $st; created = $now.AddSeconds(-$r.uptime).ToString('o'); other = $true }
       }
-      $label = if ($r.template) { 'template' } elseif ($v) { $v.status + $(if ($v.other) { ' (other host)' } else { '' }) } else { '' }
-      if ($r.status -ne 'running') {
-        Add ("  {0,-4} {1,-18} ○ off   {2,-46} {3}" -f $id, $r.name, '', $label) $(if ($label -in 'ready', 'played', 'template') { 'DarkGreen' } else { 'DarkYellow' })
-        continue
-      }
+      if ($r.template) { $tpls += "$id $($r.name)$(if ($r.status -eq 'running') { ' (RUNNING)' })"; continue }
+      $st = if ($v) { $v.status } else { '' }
+      $grp = if ($r.status -ne 'running') { 4 } elseif ($st -eq 'playing') { 1 } elseif ($st -in 'building', 'failed', 'timeout') { 2 } else { 3 }
+      $lines = [Collections.Generic.List[object]]::new(); $blocks.Add([pscustomobject]@{ G = $grp; K = $r.name; L = $lines })
+      $who = if ($v.other) { 'other host' } elseif ($v) { 'this PC' } else { 'not a practice VM' }
+      $color = switch ($grp) { 1 { 'Magenta' } 2 { if ($st -eq 'building') { 'Yellow' } else { 'Red' } } 3 { 'Green' } default { 'DarkGray' } }
+      if ($r.status -ne 'running') { Add ("  ○ {0,-20} VM {1,-4} {2,-30} {3}  ·  {4}" -f $r.name, $id, $v.scenario, $(if ($st) { $st } else { 'off' }), $who) $color; continue }
+      Add ("  ● {0,-20} VM {1,-4} {2,-30} {3}  ·  {4}" -f $r.name, $id, $v.scenario, $(if ($st) { $st } else { 'running' }), $who) $color
       $vc = $r.cpu * 100
-      $color = switch ($label) { 'building' { 'Yellow' } 'playing' { 'Magenta' } 'failed' { 'Red' } default { 'Green' } }
-      Add ("  {0,-4} {1,-18} ● on   cpu {2} {3,3:N0}%  ram {4,4:N1}G  disk {5,5:N1} MB/s  net {6,5:N1} MB/s  up {7,-7} {8}" -f $id, $r.name, (Bar $vc 12), $vc, ($r.mem / 1GB), $dr, $nr, (Span ([TimeSpan]::FromSeconds($r.uptime))), $label) $color
+      Add ("      cpu {0} {1,3:N0}%   ram {2,4:N1} GB   disk {3,5:N1} MB/s   net {4,5:N1} MB/s   up {5}" -f (Bar $vc 12), $vc, ($r.mem / 1GB), $dr, $nr, (Span ([TimeSpan]::FromSeconds($r.uptime)))) 'DarkGray'
       if (-not $v) { continue }
       $g = $guest[$id]
       $age = if ($guestAt[$id]) { ' ({0:N0}s ago)' -f ($now - $guestAt[$id]).TotalSeconds } else { '' }
-      if (-not $g) { Add "         … waiting for the guest agent (booting or rebooting)" 'DarkGray'; continue }
+      if (-not $g) { Add "      … waiting for the guest agent (booting or rebooting)" 'DarkGray'; continue }
 
       if ($v.status -eq 'building') {
         $total = Get-TotalChecks $v.scenario; $el = $now - [datetime]$v.created
@@ -103,23 +107,33 @@ while ($true) {
           elseif (@($g.tail).Count) { [int][Math]::Min(30, 2 * $el.TotalMinutes), 'rename / IIS / starting the build' }
           else { [int][Math]::Min(25, 2 * $el.TotalMinutes), 'booting, waiting for bf-launch' }
         $left = if ($pct -ge 35 -and $pct -lt 100) { [TimeSpan]::FromMinutes($el.TotalMinutes / $pct * (100 - $pct)) } else { [TimeSpan]::FromMinutes([Math]::Max(1, 25 - $el.TotalMinutes)) }
-        Add ("         build  {0} {1,3}%  {2,-34} {3} elapsed   ~{4} left (done ~{5:HH:mm}){6}" -f (Bar $pct 30), $pct, $what, (Span $el), (Span $left), ($now + $left), $age) $(if ($g.failed) { 'Red' } else { 'Cyan' })
-        foreach ($l in @($g.tail)) { Add ('           ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ($l -match 'FAIL|error') { 'Red' } else { 'DarkGray' }) }
+        Add ("      build  {0} {1,3}%  {2,-34} {3} elapsed   ~{4} left (done ~{5:HH:mm}){6}" -f (Bar $pct 30), $pct, $what, (Span $el), (Span $left), ($now + $left), $age) $(if ($g.failed) { 'Red' } else { 'Cyan' })
+        foreach ($l in @($g.tail)) { Add ('          ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ($l -match 'FAIL|error') { 'Red' } else { 'DarkGray' }) }
         continue
       }
-      if ($v.phase -and -not $g.step) { Add ("         host   ▶ {0}  ({1} so far)" -f $v.phase, (Span ($now - [datetime]$v.phaseAt))) 'Magenta' }
-      if ($g.step -eq 'forensics') { Add "         round  ▶ paste 1: downloading the scripts + Forensics-Report (as student)$age" 'Magenta' }
+      if ($v.phase -and -not $g.step) { Add ("      host   ▶ {0}  ({1} so far)" -f $v.phase, (Span ($now - [datetime]$v.phaseAt))) 'Magenta' }
+      if ($g.step -eq 'forensics') { Add "      round  ▶ paste 1: downloading the scripts + Forensics-Report (as student)$age" 'Magenta' }
       elseif ($g.step -eq 'run') {
-        Add ("         round  ▶ paste 2: CP-Run.ps1 -ForensicsDone   {0} fixed  {1} warnings{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta'
-        foreach ($l in @($g.cpLast)) { Add ('           ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ("$l" -match '^\[!\]') { 'DarkYellow' } else { 'DarkGray' }) }
+        Add ("      round  ▶ paste 2: CP-Run.ps1 -ForensicsDone   {0} fixed  {1} warnings{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta'
+        foreach ($l in @($g.cpLast)) { Add ('          ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ("$l" -match '^\[!\]') { 'DarkYellow' } else { 'DarkGray' }) }
       }
       if ($g.score) {
         $s = $g.score; $sc = $s.p + $s.pen; $pct = if ($s.max) { 100 * $sc / $s.max } else { 0 }
         $clock = if ($s.wait) { 'round NOT STARTED' } else { 'round {0}{1}' -f (Span ([TimeSpan]::FromSeconds($s.el))), $(if ($s.lim) { " / $($s.lim)m" } else { '' }) }
-        Add ("         score  {0} {1,3:N0}%  {2}/{3} pts  issues {4}/{5}  penalties {6}  pass #{7}  {8}" -f (Bar $pct 30), $pct, $sc, $s.max, $s.found, $s.scored, $s.pen, $s.seq, $clock) $(if ($pct -ge 100) { 'Green' } elseif ($s.pen) { 'Yellow' } else { 'White' })
+        Add ("      score  {0} {1,3:N0}%  {2}/{3} pts  issues {4}/{5}  penalties {6}  pass #{7}  {8}" -f (Bar $pct 30), $pct, $sc, $s.max, $s.found, $s.scored, $s.pen, $s.seq, $clock) $(if ($pct -ge 100) { 'Green' } elseif ($s.pen) { 'Yellow' } else { 'White' })
       }
-      else { Add "         score  (engine not answering yet: first scoring pass running)" 'DarkGray' }
+      else { Add "      score  (engine not answering yet: first scoring pass running)" 'DarkGray' }
     }
+    $lines = $outer
+    $names = @{ 1 = 'Rounds in play'; 2 = 'Building'; 3 = 'Running: built, played, or not checked yet'; 4 = 'Off' }
+    foreach ($gk in 1..4) {
+      $bs = @($blocks | Where-Object G -eq $gk | Sort-Object K); if (-not $bs) { continue }
+      Add ("  {0} ({1}) {2}" -f $names[$gk], $bs.Count, ('─' * [Math]::Max(4, 60 - $names[$gk].Length))) 'Cyan'
+      foreach ($b in $bs) { foreach ($o in $b.L) { $lines.Add($o) }; if ($gk -lt 4) { Add '' } }
+      if ($gk -eq 4) { Add '' }
+    }
+    if (-not $blocks.Count) { Add '  no practice VMs in the pool' 'DarkGray'; Add '' }
+    if ($tpls) { Add ("  templates  " + ($tpls -join '   ·   ')) 'DarkGreen' }
   }
 
   Add ''
