@@ -6,12 +6,13 @@ $ErrorActionPreference = 'Stop'
 $LocalDir = $PSScriptRoot
 $LabDir   = Split-Path $LocalDir
 $RepoDir  = Split-Path $LabDir
-$VmRoot   = 'D:\BluefireVMs'
-$IsoDir   = Join-Path $VmRoot 'iso'
+$VmRoot   = if ($IsWindows) { 'D:\BluefireVMs' } elseif ($env:BF_VMROOT) { $env:BF_VMROOT } else { Join-Path $HOME 'BluefireVMs' }
+$IsoDir   = Join-Path $VmRoot 'iso'; if (-not $IsWindows) { New-Item -ItemType Directory -Force $IsoDir | Out-Null }
+$BfExe    = if ($IsWindows) { "$RepoDir\dist\windows\bluefire.exe" } else { Join-Path $RepoDir 'dist/linux/bluefire' }   # the bluefire CLI that runs on this host
 $VmwDir   = 'C:\Program Files\VMware\VMware Workstation'
-$Vmrun    = Join-Path $VmwDir 'vmrun.exe'
-$VDisk    = Join-Path $VmwDir 'vmware-vdiskmanager.exe'
-$ToolsIso = Join-Path $VmwDir 'windows.iso'
+$Vmrun    = "$VmwDir\vmrun.exe"
+$VDisk    = "$VmwDir\vmware-vdiskmanager.exe"
+$ToolsIso = "$VmwDir\windows.iso"
 $OsIso    = @{ win11 = Join-Path $IsoDir 'win11.iso'; ws2022 = Join-Path $IsoDir 'ws2022-eval.iso' }
 $OsImage  = @{ win11 = @('/IMAGE/NAME', 'Windows 11 Pro'); ws2022 = @('/IMAGE/INDEX', '2') }   # 2 = Standard Evaluation (Desktop Experience)
 $GuestOs  = @{ win11 = 'windows11-64'; ws2022 = 'windows2019srvNext-64' }
@@ -65,6 +66,11 @@ function Wait-GuestTools([string]$Vmx, [int]$Minutes = 15) {
   $false
 }
 function New-IsoFromFolder([string]$Dir, [string]$Out, [string]$Label) {
+  if (-not $IsWindows) {
+    $x = & xorriso -as mkisofs -iso-level 3 -J -joliet-long -R -V $Label -o $Out $Dir 2>&1
+    if ($LASTEXITCODE) { throw "xorriso failed for $Out : $($x | Out-String)" }
+    return
+  }
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $LabDir 'make-iso.ps1') -Source $Dir -Out $Out -Label $Label
   if ($LASTEXITCODE) { throw "make-iso failed for $Out" }
 }
@@ -93,7 +99,7 @@ function New-LocalTemplate([ValidateSet('win11', 'ws2022')][string]$Os) {
   if (-not (Test-Path $OsIso[$Os])) { throw "Put the $Os ISO at $($OsIso[$Os]) first" }
   $s = Get-LocalState; $pw = $s.studentPassword; $esc = { [System.Security.SecurityElement]::Escape($args[0]) }
   $dir = Join-Path $VmRoot $TplName[$Os]; if (Test-Path $dir) { throw "$dir already exists" }; New-Item -ItemType Directory $dir | Out-Null
-  $tmp = Join-Path $env:TEMP "bf-ans-$Os"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) "bf-ans-$Os"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   $pe = if ($Os -eq 'win11') { $i = 0; ('BypassTPMCheck', 'BypassSecureBootCheck', 'BypassRAMCheck', 'BypassStorageCheck', 'BypassCPUCheck' | ForEach-Object { $i++; "<RunSynchronousCommand wcm:action=`"add`"><Order>$i</Order><Path>reg add HKLM\SYSTEM\Setup\LabConfig /v $_ /t REG_DWORD /d 1 /f</Path></RunSynchronousCommand>" }) -join '' } else { '' }
   $pk = if ($Os -eq 'win11') { "<ProductKey><Key>$Win11Key</Key><WillShowUI>OnError</WillShowUI></ProductKey>" } else { '' }
   (Get-Content (Join-Path $LabDir 'autounattend.template.xml') -Raw).
@@ -135,7 +141,7 @@ function Get-ToolsIso {
   $h = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($h)))).Hash.Substring(0, 8).ToLower()
   $iso = Join-Path $IsoDir "bf-tools-$h.iso"
   if (-not (Test-Path $iso)) {
-    $dir = Join-Path $env:TEMP 'bf-tools-cd'; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
+    $dir = Join-Path ([IO.Path]::GetTempPath()) 'bf-tools-cd'; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
     Copy-Item $files $dir; Set-Content "$dir\bftools.txt" 'Bluefire tools CD'
     if ($inst) { New-Item -ItemType Directory "$dir\installers" | Out-Null; Copy-Item $inst.FullName "$dir\installers" }
     New-IsoFromFolder $dir $iso 'BFTOOLS'; Remove-Item $dir -Recurse -Force
@@ -155,7 +161,7 @@ function New-LocalPracticeVm {
 
   # Scenario CD: scenario (login = student), seed, coach passphrase, hostname. Also writes the answer key.
   $yaml = $yaml -replace '(?m)^you:.*$', "you: {name: $TplUser}"
-  $tmp = Join-Path $env:TEMP "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   Set-Content "$tmp\scenario.yaml" $yaml -NoNewline
   $bf = "$RepoDir\dist\windows\bluefire.exe"
   & $bf validate "$tmp\scenario.yaml"; if ($LASTEXITCODE) { throw 'scenario does not validate' }
@@ -215,7 +221,7 @@ function Complete-AllLocalPracticeVms { foreach ($n in (Get-LocalState).vms.Keys
 function Watch-LocalPracticeVm([string]$Name, [int]$Lines = 12) {
   $vmx = (Get-LocalState).vms[$Name].vmx
   "$Name : $(Get-VmPowerState $vmx)"
-  $out = Join-Path $env:TEMP "bf-build-$Name.log"
+  $out = Join-Path ([IO.Path]::GetTempPath()) "bf-build-$Name.log"
   $pw = (Get-LocalState).studentPassword
   & $Vmrun -T ws -gu $TplUser -gp $pw copyFileFromGuestToHost $vmx 'C:\Windows\Temp\bf-build.log' $out 2>&1 | Out-Null
   if (Test-Path $out) { Get-Content $out -Tail $Lines | Where-Object { $_ -and $_ -notmatch '^\*+$|Version:|PSEdition' }; Remove-Item $out } else { '(no build log yet)' }
@@ -235,7 +241,7 @@ function New-LocalScenarioIso([string]$Scenario, [int]$Seed = (Get-Random -Minim
   # Only the scenario CD + answer key, for building a VM by hand. Returns the ISO path.
   if (-not $Name) { $Name = "bf-$($Scenario -replace '^(windows\d+|winserver\d+)-','' -replace '-(hard|medium|easy)$','')-s$Seed" }
   $yaml = (Get-Content "$RepoDir\scenarios\$Scenario.yaml" -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
-  $tmp = Join-Path $env:TEMP "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   Set-Content "$tmp\scenario.yaml" $yaml -NoNewline
   $bf = "$RepoDir\dist\windows\bluefire.exe"
   & $bf validate "$tmp\scenario.yaml"; if ($LASTEXITCODE) { throw 'scenario does not validate' }

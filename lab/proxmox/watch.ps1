@@ -12,7 +12,7 @@ function Span([TimeSpan]$T) { if ($T.TotalHours -ge 1) { '{0}h{1:00}m' -f [int][
 $checks = @{}
 function Get-TotalChecks([string]$Scenario) {
   if (-not $checks.ContainsKey($Scenario)) {
-    $o = & "$RepoDir\dist\windows\bluefire.exe" validate "$RepoDir\scenarios\$Scenario.yaml" 2>&1 | Out-String
+    $o = & $BfExe validate (Join-Path $RepoDir "scenarios/$Scenario.yaml") 2>&1 | Out-String
     $checks[$Scenario] = if ($o -match '(\d+) checks') { [int]$matches[1] } else { 0 }
   }
   $checks[$Scenario]

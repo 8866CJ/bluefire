@@ -10,7 +10,7 @@ $PveDir   = $PSScriptRoot
 $PveVmDir = Join-Path $PveDir 'vms'        # <name>.json per practice VM: parallel builds never share a state file
 $Rounds   = Join-Path $PveDir 'rounds'
 $Results  = Join-Path $PveDir 'results.ndjson'
-$CpRepo   = 'C:\Users\Admin\Claude Code\Windows hardening automation\latest'
+$CpRepo   = if ($IsWindows) { 'C:\Users\Admin\Claude Code\Windows hardening automation\latest' } elseif ($env:BF_CPREPO) { $env:BF_CPREPO } else { Join-Path $HOME 'cp-linux-hardening' }
 $CpZip    = 'https://github.com/8866CJ/cp-linux-hardening/archive/refs/heads/improve/audit-and-reports.zip'
 $CpDir    = 'cp-linux-hardening-improve-audit-and-reports\windows'
 
@@ -144,7 +144,7 @@ function New-PveTemplate([ValidateSet('win11', 'ws2022')][string]$Os) {
   # virtio guest tools = guest agent + console clipboard, bf-launch task). Server powers off when done; Win 11 waits at the
   # desktop for Tamper Protection to be switched off by hand. Then Complete-PveTemplate.
   $c = Get-PveCfg; $pw = Get-PveStudentPassword; $esc = { [System.Security.SecurityElement]::Escape($args[0]) }
-  $dir = Join-Path $env:TEMP "bf-tpl-$Os"; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
+  $dir = Join-Path ([IO.Path]::GetTempPath()) "bf-tpl-$Os"; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
   $pe = if ($Os -eq 'win11') { $i = 0; ('BypassTPMCheck', 'BypassSecureBootCheck', 'BypassRAMCheck', 'BypassStorageCheck', 'BypassCPUCheck' | ForEach-Object { $i++; "<RunSynchronousCommand wcm:action=`"add`"><Order>$i</Order><Path>reg add HKLM\SYSTEM\Setup\LabConfig /v $_ /t REG_DWORD /d 1 /f</Path></RunSynchronousCommand>" }) -join '' } else { '' }
   $pk = if ($Os -eq 'win11') { "<ProductKey><Key>$Win11Key</Key><WillShowUI>OnError</WillShowUI></ProductKey>" } else { '' }
   (Get-Content (Join-Path $LabDir 'autounattend.template.xml') -Raw).
@@ -202,7 +202,7 @@ function Get-PveToolsIso {
   $h = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($h)))).Hash.Substring(0, 8).ToLower()
   $iso = Join-Path $IsoDir "bf-ptools-$h.iso"
   if (-not (Test-Path $iso)) {
-    $dir = Join-Path $env:TEMP 'bf-ptools-cd'; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
+    $dir = Join-Path ([IO.Path]::GetTempPath()) 'bf-ptools-cd'; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
     Copy-Item $bins $dir; Set-Content "$dir\run.ps1" $run; Set-Content "$dir\bftools.txt" 'Bluefire tools CD'
     if ($inst) { New-Item -ItemType Directory "$dir\installers" | Out-Null; Copy-Item $inst.FullName "$dir\installers" }
     New-IsoFromFolder $dir "$iso.part" 'BFTOOLS'; Remove-Item $dir -Recurse -Force
@@ -214,12 +214,12 @@ function Get-PveToolsIso {
 function New-PveScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
   # Scenario CD (scenario with login = student, seed, coach passphrase, hostname) + answer key. Returns @{ vol; pass }.
   $yaml = (Get-Content "$RepoDir\scenarios\$Scenario.yaml" -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
-  $tmp = Join-Path $env:TEMP "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   Set-Content "$tmp\scenario.yaml" $yaml -NoNewline
-  $bf = "$RepoDir\dist\windows\bluefire.exe"
-  & $bf validate "$tmp\scenario.yaml" | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
+  $bf = $BfExe; $scn = Join-Path $tmp 'scenario.yaml'   # native exe: no backslash paths
+  & $bf validate $scn | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
   New-Item -ItemType Directory -Force "$RepoDir\coach-keys" | Out-Null
-  & $bf key "$tmp\scenario.yaml" --seed $Seed --format html > "$RepoDir\coach-keys\$Name.key.html"
+  & $bf key $scn --seed $Seed --format html > "$RepoDir\coach-keys\$Name.key.html"
   $pass = [guid]::NewGuid().ToString('N')
   $hostname = ('BF-' + ($Name -replace '^bf-', '' -replace '[^A-Za-z0-9-]', '')).ToUpper(); $hostname = $hostname.Substring(0, [Math]::Min(15, $hostname.Length)).TrimEnd('-')
   @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b') } | ConvertTo-Json | Set-Content "$tmp\meta.json"
