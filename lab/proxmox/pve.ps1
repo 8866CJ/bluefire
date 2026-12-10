@@ -374,7 +374,7 @@ function Invoke-PveRun([string]$Name, [string]$Config, [int]$SettleMinutes = 6, 
   # Then wait for the score to reach max or stop moving, collect timings/errors/misses and append to results.ndjson.
   $v = Get-PveVm $Name; $id = $v.vmid; $dir = $v.round; $rj = Get-Content "$dir\round.json" -Raw | ConvertFrom-Json
   $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $Config)))
-  Copy-Item $Config "$dir\cp-config.psd1"
+  if ((Resolve-Path $Config).Path -ne [IO.Path]::GetFullPath("$dir/cp-config.psd1")) { Copy-Item $Config "$dir\cp-config.psd1" }
   $t1 = Get-Date
   Set-PvePhase $Name 'CP-Run (paste 2)'
   Start-PveStudentJob $id run "cd `$HOME\Desktop\$CpDir; [IO.File]::WriteAllBytes(`"`$PWD\cp-config.psd1`",[Convert]::FromBase64String('$b64')); powershell -ExecutionPolicy Bypass -File .\CP-Run.ps1 -ForensicsDone"
