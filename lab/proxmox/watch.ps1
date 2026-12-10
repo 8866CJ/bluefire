@@ -29,7 +29,8 @@ $w = Get-ChildItem C:\Users\*\Desktop\cp-linux-hardening-*\windows -Directory | 
 $log = if ($w) { Get-ChildItem $w.FullName -Filter 'cp-log-*.txt' | Sort-Object LastWriteTime | Select-Object -Last 1 }
 $cp = if ($log) { @(Get-Content $log.FullName | Where-Object { $_ -match '^\[[+!*t]\]' } | ForEach-Object { [string]$_ }) } else { @() }
 $rep = try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/report -TimeoutSec 4).Content | ConvertFrom-Json } catch { $null }
-@{ checks = @($build | Where-Object { $_ -match '^== \S+ \([^)]+\)$' -and $_ -notmatch '^== (accounts|README|scoring engine|cleanup)' }).Count
+@{ launch = [bool](Get-ScheduledTask -TaskName bf-launch -ErrorAction SilentlyContinue); bluefire = (Test-Path C:\Bluefire)
+   checks = @($build | Where-Object { $_ -match '^== \S+ \([^)]+\)$' -and $_ -notmatch '^== (accounts|README|scoring engine|cleanup)' }).Count
    stage = @($build | Where-Object { $_ -match '^== (accounts|README|scoring engine|cleanup)' } | Select-Object -Last 1) -join ''
    failed = @($build | Where-Object { $_ -match 'BF-FAILED' } | Select-Object -Last 1) -join ''
    tail = @($build | Select-Object -Last 3 | ForEach-Object { [string]$_ }); step = $step
@@ -58,7 +59,7 @@ while ($true) {
     Add ''
 
     # Guest data: one running practice VM per refresh (agent calls take a few seconds each).
-    $running = @($res | Where-Object { $_.status -eq 'running' -and $vms.ContainsKey([int]$_.vmid) })
+    $running = @($res | Where-Object { $_.status -eq 'running' -and -not $_.template })
     if ($running) {
       $pick = $running[$rr % $running.Count]; $rr++
       try { $guest[[int]$pick.vmid] = Invoke-PveGuest $pick.vmid $GuestProbe 25 | ConvertFrom-Json; $guestAt[[int]$pick.vmid] = $now } catch { }
@@ -69,7 +70,13 @@ while ($true) {
       $dr = Rate ($r.diskread + $r.diskwrite) $p.Disk $secs; $nr = Rate ($r.netin + $r.netout) $p.Net $secs
       $prev[$id] = @{ At = $now; Disk = $r.diskread + $r.diskwrite; Net = $r.netin + $r.netout }
       $v = $vms[$id]
-      $label = if ($r.template) { 'template' } elseif ($v) { $v.status } else { '' }
+      if (-not $v -and -not $r.template -and $r.name -match '^bf-(.+)-s(\d+)$') {   # made by another machine's pipeline: no state file here
+        $key = $matches[1]; $sc = Get-ChildItem "$RepoDir\scenarios" -Filter "*-$key-*.yaml" -ErrorAction SilentlyContinue | Select-Object -First 1
+        $g0 = $guest[$id]
+        $st = if (-not $g0) { 'other host' } elseif ($g0.launch -and -not $g0.bluefire) { 'building' } elseif ($g0.step) { 'playing' } else { 'built' }
+        $v = @{ name = $r.name; scenario = $(if ($sc) { $sc.BaseName } else { '' }); status = $st; created = $now.AddSeconds(-$r.uptime).ToString('o'); other = $true }
+      }
+      $label = if ($r.template) { 'template' } elseif ($v) { $v.status + $(if ($v.other) { ' (other host)' } else { '' }) } else { '' }
       if ($r.status -ne 'running') {
         Add ("  {0,-4} {1,-18} ○ off   {2,-46} {3}" -f $id, $r.name, '', $label) $(if ($label -in 'ready', 'played', 'template') { 'DarkGreen' } else { 'DarkYellow' })
         continue
