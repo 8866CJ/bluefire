@@ -132,8 +132,16 @@ schtasks.exe /delete /tn bf-loop-$Tag /f | Out-Null
 function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
   $d = 'C:\Windows\Temp\bf-loop'; $end = (Get-Date).AddMinutes($Minutes)
   # The agent can stop answering for minutes while CP-Run works the guest hard: that is "not done yet", not a failure.
-  while (-not ($(try { Invoke-PveGuest $Id "Test-Path $d\$Tag.done" 60 } catch { 'busy' }) -eq 'True')) { if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15 }
-  Invoke-PveGuest $Id "Get-Content $d\$Tag.out -Raw -Encoding utf8; Remove-Item $d\$Tag.* -Force" 120
+  # 'gone': no .done and no process runs the job's script (its wrapper was killed): stop waiting after two such checks.
+  $probe = "if (Test-Path $d\$Tag.done) { 'True' } elseif (-not (Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | Where-Object { `$_.CommandLine -like '*bf-loop\$Tag.ps1*' })) { 'gone' } else { 'False' }"
+  $gone = 0
+  while ($true) {
+    $s = $(try { Invoke-PveGuest $Id $probe 60 } catch { 'busy' })
+    if ($s -eq 'True') { break }
+    if ($s -eq 'gone') { if (++$gone -ge 2) { Write-Warning "$Tag : the job's wrapper is gone without finishing; collecting what it left"; break } } else { $gone = 0 }
+    if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15
+  }
+  Invoke-PveGuest $Id "if (Test-Path $d\$Tag.out) { Get-Content $d\$Tag.out -Raw -Encoding utf8 }; try { Remove-Item $d\$Tag.* -Force } catch { }" 120
 }
 
 # ---------- templates: fresh unattended installs on the cluster (lab/fast's method; same answer file + setup as the VMware ones) ----------
@@ -402,7 +410,9 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
   # Run log [t] timings, CP-Errors, coach debug view (misses: diagnosis only, after the run).
   $guest = Invoke-PveGuest $id @"
 `$w = Join-Path (Get-ChildItem C:\Users\*\Desktop\$CpDir -Directory | Select-Object -First 1).FullName ''
-`$log = Get-ChildItem `$w -Filter 'cp-log-*.txt' | Sort-Object LastWriteTime | Select-Object -Last 1
+`$logs = Get-ChildItem `$w -Filter 'cp-log-*.txt' | Sort-Object LastWriteTime   # background windows (Defender, features) write their own logs: take the main run's
+`$main = @(`$logs | Where-Object { Select-String -LiteralPath `$_.FullName -Pattern 'Automatic run finished' -SimpleMatch -Quiet })
+`$log = if (`$main) { `$main[-1] } else { `$logs | Select-Object -Last 1 }
 `$err = Get-ChildItem C:\Users\*\Desktop\CP-Errors-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1
 `$dbg = (Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8640/debug -Body @{ pass = '$($v.coachDebugPassphrase)' }).Content
 @{ log = if (`$log) { Get-Content `$log.FullName -Raw -Encoding utf8 }; errors = if (`$err) { Get-Content `$err.FullName -Raw -Encoding utf8 }; debug = `$dbg } | ConvertTo-Json -Compress
