@@ -9,12 +9,10 @@
     "ws2022": 120,
     "win11": 121
   },
-  "studentFrom": "fast",
   "memoryMB": 8192,
   "cores": 2,
   "fullClone": false,
-  "newTemplates": {
-    "ws2022": 120,
-    "win11": 121
-  }
+  "diskLimitGB": 500,
+  "coreLimit": 14,
+  "ramLimitGB": 56
 }

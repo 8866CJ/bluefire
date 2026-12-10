@@ -2,8 +2,11 @@
 
 `pve.ps1` is `lab/local/local.ps1` on the Proxmox API (PowerShell 7, plain REST + the
 QEMU guest agent). Load it with `. .\lab\proxmox\pve.ps1`. Cluster: node `Focusrite`,
-storage `colby-storage`, pool `colby-pool`, `vmbr0` tag 50. Limit: 300 GB *declared*
-disk in total (Win 11 = 40 GB, Server = 32 GB per template and per clone).
+storage `colby-storage` (dir, 491 GB; content images, iso, import), pool `colby-pool`, `vmbr0`
+tag 50. Other nodes (`blue`, `Floppy`) are not visible to this token. Pool caps (Ian's
+`colby-limits` hookscript, not readable by the token; `diskLimitGB`, `coreLimit`, `ramLimitGB` in
+pve.json): **500 GB declared disk** (Win 11 = 40 GB, Server = 32 GB per template and per clone),
+**14 cores, 56 GB RAM** for running VMs. At 2 cores / 8 GB each: 7 practice VMs at once.
 
 ## Once
 

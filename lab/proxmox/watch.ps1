@@ -5,7 +5,6 @@ if ($PSVersionTable.PSVersion.Major -lt 7) { & pwsh.exe -NoProfile -File $PSComm
 . (Join-Path $PSScriptRoot 'pve.ps1')
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$DiskLimitGB = 300   # Ian counts declared disk
 
 function Bar([double]$Pct, [int]$W = 20) { $n = [int][Math]::Round([Math]::Max(0, [Math]::Min(100, $Pct)) / 100 * $W); ('█' * $n) + ('░' * ($W - $n)) }
 function Rate($Now, $Prev, $Secs) { if ($null -eq $Prev -or $Secs -le 0) { 0 } else { [Math]::Max(0, ($Now - $Prev) / 1MB / $Secs) } }
@@ -46,6 +45,9 @@ while ($true) {
   try {
     $c = Get-PveCfg
     $node = Invoke-Pve GET "$(Get-PveNodePath)/status"
+    $sto = Invoke-Pve GET "$(Get-PveNodePath)/storage/$($c.storage)/status"
+    $DiskLimitGB = if ($c.diskLimitGB) { $c.diskLimitGB } else { 500 }   # pool caps (Ian's colby-limits hookscript): set them in pve.json
+    $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 14 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 56 }
     $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -eq $c.pool } | Sort-Object vmid)
     $err = $null
   } catch { $err = "$_" }
@@ -55,7 +57,9 @@ while ($true) {
   else {
     $cpu = $node.cpu * 100; $mem = 100 * $node.memory.used / $node.memory.total
     $decl = ($res | Measure-Object maxdisk -Sum).Sum / 1GB
-    Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   declared disk {7} {8:N0}/{9} GB" -f $c.node, (Bar $cpu 15), $cpu, (Bar $mem 15), $mem, ($node.memory.used / 1GB), ($node.memory.total / 1GB), (Bar (100 * $decl / $DiskLimitGB) 10), $decl, $DiskLimitGB) $(if ($decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
+    $on = @($res | Where-Object status -eq 'running'); $cores = ($on | Measure-Object maxcpu -Sum).Sum; $ramGB = ($on | Measure-Object maxmem -Sum).Sum / 1GB
+    Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   {7} {8:N0}/{9:N0} GB used" -f $c.node, (Bar $cpu 12), $cpu, (Bar $mem 12), $mem, ($node.memory.used / 1GB), ($node.memory.total / 1GB), $c.storage, ($sto.used / 1GB), ($sto.total / 1GB)) 'Cyan'
+    Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   ({10} running)" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count) $(if ($cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
     Add ''
 
     # Guest data: one running practice VM per refresh (agent calls take a few seconds each).

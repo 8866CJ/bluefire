@@ -4,8 +4,10 @@ The pipeline moves to the "Autonomous ProxMox" session on Ian's desktop. This la
 more builds or rounds. Copy the whole `lab/` folder (git-excluded) to the new machine.
 
 ## What exists on the cluster
-- Node `Focusrite`, pool `colby-pool`, storage `colby-storage` (dir; content images, iso),
-  bridge `vmbr0` tag 50. Limit: 300 GB *declared* disk (Win 11 = 40 GB, Server = 32 GB each).
+- Node `Focusrite` (other nodes `blue`, `Floppy` are not visible to the token), pool `colby-pool`,
+  storage `colby-storage` (dir, 491 GB; content images, iso, import), bridge `vmbr0` tag 50.
+  Pool caps (colby-limits hookscript; in pve.json): 500 GB *declared* disk, 14 cores, 56 GB RAM
+  for running VMs (7 practice VMs at 2 cores / 8 GB). Declared disk (Win 11 = 40 GB, Server = 32 GB each).
 - Templates (keep): **120 `tpl2-ws2022`**, **121 `tpl2-win11`**. Fresh unattended installs from
   the ISOs on colby-storage (`New-PveTemplate`): `student` admin (password in
   `lab/practice-vms.json`), virtio guest tools (QEMU guest agent, console clipboard), Tamper
