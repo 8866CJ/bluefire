@@ -5,7 +5,11 @@
 $ErrorActionPreference = 'Continue'
 $log = 'C:\Windows\Temp\bf-build.log'
 Start-Transcript $log -Force | Out-Null
-function Stop-Failed([string]$Why) { "BF-FAILED: $Why"; Stop-Transcript | Out-Null; exit 1 }
+# Defender's cloud ML flags new builds of our own unsigned Go tools (Trojan:Win32/Bearfoos.A!ml, Behavior:Win32/DefenseEvasion.A!ml)
+# and kills the build half way. Exclude the build folder and process only while building; removed on every exit path.
+$bfExcl = @{ ExclusionPath = 'C:\bf'; ExclusionProcess = 'C:\bf\bluefire.exe' }
+function Remove-BuildExclusion { Remove-MpPreference @bfExcl -ErrorAction SilentlyContinue }
+function Stop-Failed([string]$Why) { Remove-BuildExclusion; "BF-FAILED: $Why"; Stop-Transcript | Out-Null; exit 1 }
 
 $tools = Split-Path -Parent $PSCommandPath
 $scen = (Get-Volume | Where-Object FileSystemLabel -eq 'BFSCEN' | Select-Object -First 1).DriveLetter
@@ -25,6 +29,7 @@ if ($env:COMPUTERNAME -ne $meta.hostname) {
 if ((Get-MpComputerStatus).IsTamperProtected) { Stop-Failed 'Tamper Protection is on in this template' }
 if ($meta.iis) { Install-WindowsFeature Web-Server, Web-Ftp-Server, Web-Mgmt-Console | Out-String }
 
+Add-MpPreference @bfExcl -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force C:\bf | Out-Null
 Copy-Item "$tools\bluefire.exe", "$tools\bluefire-engine.exe" C:\bf\
 # Scenarios use packages: {msi_cache: ./installers} (relative to C:\bf\scenario.yaml); C:\bf is deleted after the build.
@@ -39,6 +44,7 @@ $rc = $LASTEXITCODE
 Set-Location C:\
 Remove-Item C:\bf -Recurse -Force -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Stop-Failed "bluefire build exited with $rc (it reverted itself; see above)" }
+Remove-BuildExclusion
 
 # Clean up: the launcher, its task, setup leftovers and this log (it lists the answers).
 schtasks.exe /delete /tn bf-launch /f | Out-Null

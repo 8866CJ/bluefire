@@ -9,10 +9,10 @@
     "ws2022": 120,
     "win11": 121
   },
-  "memoryMB": 8192,
-  "cores": 2,
+  "memoryMB": 16384,
+  "cores": 6,
   "fullClone": false,
   "diskLimitGB": 500,
-  "coreLimit": 14,
-  "ramLimitGB": 56
+  "coreLimit": 18,
+  "ramLimitGB": 48
 }
