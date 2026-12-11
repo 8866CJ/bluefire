@@ -59,7 +59,8 @@ while ($true) {
     $node = Invoke-Pve GET "$(Get-PveNodePath)/status"
     $sto = Invoke-Pve GET "$(Get-PveNodePath)/storage/$($c.storage)/status"
     $DiskLimitGB = if ($c.diskLimitGB) { $c.diskLimitGB } else { 500 }   # pool caps (Ian's colby-limits hookscript): set them in pve.json
-    $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 14 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 56 }
+    $RunLimit = if ($c.runningLimit) { $c.runningLimit } else { 3 }   # 3 running VMs, 6 cores / 16 GB each
+    $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 18 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 48 }
     $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -eq $c.pool } | Sort-Object vmid)
     $err = $null
   } catch { $err = "$_" }
@@ -71,7 +72,7 @@ while ($true) {
     $decl = ($res | Measure-Object maxdisk -Sum).Sum / 1GB
     $on = @($res | Where-Object status -eq 'running'); $cores = [int]($on | Measure-Object maxcpu -Sum).Sum; $ramGB = [double]($on | Measure-Object maxmem -Sum).Sum / 1GB
     Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   {7} {8:N0}/{9:N0} GB used" -f $c.node, (Bar $cpu 12), $cpu, (Bar $mem 12), $mem, ($node.memory.used / 1GB), ($node.memory.total / 1GB), $c.storage, ($sto.used / 1GB), ($sto.total / 1GB)) 'Cyan'
-    Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   ({10} running)" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count) $(if ($cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
+    Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   running {10}/{11}" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count, $RunLimit) $(if ($on.Count -ge $RunLimit -or $cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
     Add ''
 
     # Guest data: one background thread per running VM (a guest-agent call takes 4+ s); the screen never waits for it.
