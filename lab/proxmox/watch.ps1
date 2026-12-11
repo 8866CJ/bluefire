@@ -47,7 +47,7 @@ $Ansi = @{ Gray = '37'; White = '97'; DarkGray = '90'; Cyan = '96'; DarkCyan = '
 function Get-Width { try { [Math]::Max(40, [Console]::WindowWidth - 1) } catch { 200 } }
 function Format-Line([string]$T, [string]$C) { $w = Get-Width; if ($T.Length -gt $w) { $T = $T.Substring(0, $w) }; "`e[$($Ansi[$C])m$T`e[0m`e[K" }
 function Set-Header([string]$T) { [Console]::Write("`e[s`e[H" + (Format-Line $T 'Cyan') + "`e[u") }   # only the top line
-$took = 0; $prev = @{}; $guest = @{}; $guestAt = @{}; $jobs = @{}; $tick = 0
+$took = 0; $prev = @{}; $seen = @{}; $guest = @{}; $guestAt = @{}; $jobs = @{}; $tick = 0
 $PveScript = Join-Path $PSScriptRoot 'pve.ps1'
 [Console]::Write("`e[2J")   # clear once at start
 try {
@@ -59,7 +59,8 @@ while ($true) {
     $node = Invoke-Pve GET "$(Get-PveNodePath)/status"
     $sto = Invoke-Pve GET "$(Get-PveNodePath)/storage/$($c.storage)/status"
     $DiskLimitGB = if ($c.diskLimitGB) { $c.diskLimitGB } else { 500 }   # pool caps (Ian's colby-limits hookscript): set them in pve.json
-    $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 14 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 56 }
+    $RunLimit = if ($c.runningLimit) { $c.runningLimit } else { 3 }   # 3 running VMs, 6 cores / 16 GB each
+    $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 18 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 48 }
     $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -eq $c.pool } | Sort-Object vmid)
     $err = $null
   } catch { $err = "$_" }
@@ -71,7 +72,7 @@ while ($true) {
     $decl = ($res | Measure-Object maxdisk -Sum).Sum / 1GB
     $on = @($res | Where-Object status -eq 'running'); $cores = [int]($on | Measure-Object maxcpu -Sum).Sum; $ramGB = [double]($on | Measure-Object maxmem -Sum).Sum / 1GB
     Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   {7} {8:N0}/{9:N0} GB used" -f $c.node, (Bar $cpu 12), $cpu, (Bar $mem 12), $mem, ($node.memory.used / 1GB), ($node.memory.total / 1GB), $c.storage, ($sto.used / 1GB), ($sto.total / 1GB)) 'Cyan'
-    Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   ({10} running)" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count) $(if ($cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
+    Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   running {10}/{11}" -f $c.pool, (Bar (100 * $cores / $CoreLimit) 12), $cores, $CoreLimit, (Bar (100 * $ramGB / $RamLimitGB) 12), $ramGB, $RamLimitGB, (Bar (100 * $decl / $DiskLimitGB) 12), $decl, $DiskLimitGB, $on.Count, $RunLimit) $(if ($on.Count -ge $RunLimit -or $cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) { 'Yellow' } else { 'Cyan' })
     Add ''
 
     # Guest data: one background thread per running VM (a guest-agent call takes 4+ s); the screen never waits for it.
@@ -86,6 +87,7 @@ while ($true) {
     }
 
     $blocks = [Collections.Generic.List[object]]::new(); $tpls = @(); $outer = $lines
+    $live = @{}
     foreach ($r in $res) {
       $lines = $outer
       $id = [int]$r.vmid; $p = $prev[$id]; $secs = if ($p) { ($now - $p.At).TotalSeconds } else { 0 }
@@ -97,6 +99,11 @@ while ($true) {
         $g0 = $guest[$id]
         $st = if (-not $g0) { 'checking…' } elseif ($g0.launch -and -not $g0.bluefire) { 'building' } elseif ($g0.step -or ($g0.score -and -not $g0.score.wait)) { 'playing' } else { 'built' }   # round clock running = playing
         $v = @{ name = $r.name; scenario = $(if ($sc) { $sc.BaseName } else { '' }); status = $st; created = $now.AddSeconds(-$r.uptime).ToString('o'); other = $true }
+        if ($st -eq 'playing' -and $r.status -eq 'running' -and $g0.score.max -and $g0.score.el) {   # remember the other host's round; logged when it ends
+          $live[$r.name] = 1; $sg = $g0.score
+          $seen[$r.name] = [ordered]@{ ts = $now.ToString('o'); name = $r.name; scenario = $v.scenario; score = $sg.p + $sg.pen; points = $sg.p; penalties = $sg.pen; max = $sg.max; found = $sg.found; scored = $sg.scored
+            pct = [math]::Round(100 * ($sg.p + $sg.pen) / $sg.max, 1); roundSec = $sg.el; runSec = 0; missCount = $sg.scored - $sg.found; misses = @(); host = 'other'; note = 'last score seen by watch.ps1' }
+        }
       }
       if ($r.template) { $tpls += "$id $($r.name)$(if ($r.status -eq 'running') { ' (RUNNING)' })"; continue }
       $st = if ($v) { $v.status } else { '' }
@@ -148,6 +155,8 @@ while ($true) {
       foreach ($b in $bs) { foreach ($o in $b.L) { $lines.Add($o) }; if ($gk -lt 4) { Add '' } }
       if ($gk -eq 4) { Add '' }
     }
+    # ponytail: only rounds that end while this dashboard is open get logged; the other host's own results.ndjson is the full record
+    foreach ($k in @($seen.Keys | Where-Object { -not $live[$_] })) { $seen[$k] | ConvertTo-Json -Compress -Depth 3 | Add-Content $Results; $seen.Remove($k) }
     if (-not $blocks.Count) { Add '  no practice VMs in the pool' 'DarkGray'; Add '' }
     if ($tpls) { Add ("  templates  " + ($tpls -join '   ·   ')) 'DarkGreen' }
   }
@@ -157,7 +166,7 @@ while ($true) {
   $rows = @(Get-Content $Results -ErrorAction SilentlyContinue | Select-Object -Last 6 | ForEach-Object { $_ | ConvertFrom-Json })
   if (-not $rows) { Add '    (none yet)' 'DarkGray' }
   foreach ($x in $rows) {
-    Add ("    {0:MM-dd HH:mm}  {1,-18} {2} {3,5:N1}%  {4,3}/{5,-3}  round {6,-7} run {7,-7} misses {8}" -f [datetime]$x.ts, $x.name, (Bar $x.pct 15), $x.pct, $x.score, $x.max, (Span ([TimeSpan]::FromSeconds($x.roundSec))), (Span ([TimeSpan]::FromSeconds($x.runSec))), @($x.misses).Count) $(if ($x.pct -ge 100) { 'Green' } else { 'Yellow' })
+    Add ("    {0:MM-dd HH:mm}  {1,-18} {2} {3,5:N1}%  {4,3}/{5,-3}  round {6,-7} run {7,-7} misses {8}{9}" -f [datetime]$x.ts, $x.name, (Bar $x.pct 15), $x.pct, $x.score, $x.max, (Span ([TimeSpan]::FromSeconds($x.roundSec))), $(if ($x.runSec) { Span ([TimeSpan]::FromSeconds($x.runSec)) } else { '-' }), $(if ($null -ne $x.missCount) { $x.missCount } else { @($x.misses).Count }), $(if ($x.host -eq 'other') { '   other host' } else { '' })) $(if ($x.pct -ge 100) { 'Green' } else { 'Yellow' })
   }
 
   $took = ((Get-Date) - $now).TotalSeconds

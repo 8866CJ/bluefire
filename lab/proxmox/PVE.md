@@ -6,7 +6,7 @@ storage `colby-storage` (dir, 491 GB; content images, iso, import), pool `colby-
 tag 50. Other nodes (`blue`, `Floppy`) are not visible to this token. Pool caps (Ian's
 `colby-limits` hookscript, not readable by the token; `diskLimitGB`, `coreLimit`, `ramLimitGB` in
 pve.json): **500 GB declared disk** (Win 11 = 40 GB, Server = 32 GB per template and per clone),
-**14 cores, 56 GB RAM** for running VMs. At 2 cores / 8 GB each: 7 practice VMs at once.
+**3 running VMs at once, 6 cores / 16 GB each** (18 cores, 48 GB). `runningLimit` in pve.json; `cores`/`memoryMB` size each VM.
 
 ## Once
 
