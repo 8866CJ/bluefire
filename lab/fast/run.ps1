@@ -9,7 +9,31 @@ Start-Transcript $log -Force | Out-Null
 # and kills the build half way. Exclude the build folder and process only while building; removed on every exit path.
 $bfExcl = @{ ExclusionPath = 'C:\bf'; ExclusionProcess = 'C:\bf\bluefire.exe' }
 function Remove-BuildExclusion { Remove-MpPreference @bfExcl -ErrorAction SilentlyContinue }
-function Stop-Failed([string]$Why) { Remove-BuildExclusion; "BF-FAILED: $Why"; Stop-Transcript | Out-Null; exit 1 }
+# Windows Update installing a cumulative update mid-build (Setup log: UpdateAgentLCU) pends a reboot, and every
+# feature change after that fails ("parent features are disabled") or hangs past the engine's 20-min limit.
+# Pause it only while building: services stopped and disabled, their start types put back on every exit path.
+$wuSvcs = 'wuauserv', 'UsoSvc'
+$wuWas = @{}
+function Suspend-WindowsUpdate {
+  foreach ($n in $wuSvcs) {
+    $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$n"
+    if (-not (Test-Path $k)) { continue }
+    $wuWas[$n] = Get-ItemProperty $k -Name Start, DelayedAutostart -ErrorAction SilentlyContinue
+    sc.exe config $n start= disabled | Out-Null
+    Stop-Service $n -Force -ErrorAction SilentlyContinue
+  }
+  "Windows Update paused for the build: $(($wuWas.Keys | ForEach-Object { "$_ Start=$($wuWas[$_].Start)" }) -join ', ')"
+}
+# Exact registry values back (Start, and DelayedAutostart when it was set), so delayed-auto stays delayed-auto.
+function Resume-WindowsUpdate {
+  foreach ($n in @($wuWas.Keys)) {
+    $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$n"
+    Set-ItemProperty $k -Name Start -Value $wuWas[$n].Start -Type DWord -ErrorAction SilentlyContinue
+    if ($null -ne $wuWas[$n].DelayedAutostart) { Set-ItemProperty $k -Name DelayedAutostart -Value $wuWas[$n].DelayedAutostart -Type DWord -ErrorAction SilentlyContinue }
+  }
+  $wuWas.Clear()
+}
+function Stop-Failed([string]$Why) { Remove-BuildExclusion; Resume-WindowsUpdate; "BF-FAILED: $Why"; Stop-Transcript | Out-Null; exit 1 }
 
 $tools = Split-Path -Parent $PSCommandPath
 $scen = (Get-Volume | Where-Object FileSystemLabel -eq 'BFSCEN' | Select-Object -First 1).DriveLetter
@@ -30,6 +54,8 @@ if ((Get-MpComputerStatus).IsTamperProtected) { Stop-Failed 'Tamper Protection i
 if ($meta.iis) { Install-WindowsFeature Web-Server, Web-Ftp-Server, Web-Mgmt-Console | Out-String }
 
 Add-MpPreference @bfExcl -ErrorAction SilentlyContinue
+# Leave Windows Update alone when the scenario itself scores or plants something on it.
+if ((Get-Content "${scen}:\scenario.yaml" -Raw) -notmatch '(?i)wuauserv|usosvc|windows-update') { Suspend-WindowsUpdate }
 New-Item -ItemType Directory -Force C:\bf | Out-Null
 Copy-Item "$tools\bluefire.exe", "$tools\bluefire-engine.exe" C:\bf\
 # Scenarios use packages: {msi_cache: ./installers} (relative to C:\bf\scenario.yaml); C:\bf is deleted after the build.
@@ -45,6 +71,7 @@ Set-Location C:\
 Remove-Item C:\bf -Recurse -Force -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Stop-Failed "bluefire build exited with $rc (it reverted itself; see above)" }
 Remove-BuildExclusion
+Resume-WindowsUpdate
 
 # Clean up: the launcher, its task, setup leftovers and this log (it lists the answers).
 schtasks.exe /delete /tn bf-launch /f | Out-Null
