@@ -416,7 +416,7 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
 `$err = Get-ChildItem C:\Users\*\Desktop\CP-Errors-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1
 `$dbg = (Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8640/debug -Body @{ pass = '$($v.coachDebugPassphrase)' }).Content
 @{ log = if (`$log) { Get-Content `$log.FullName -Raw -Encoding utf8 }; errors = if (`$err) { Get-Content `$err.FullName -Raw -Encoding utf8 }; debug = `$dbg } | ConvertTo-Json -Compress
-"@ 180 | ConvertFrom-Json
+"@ 600 | ConvertFrom-Json   # /debug runs a full scoring pass: minutes on a big image
   Set-Content "$dir\cp-log.txt" $guest.log; Set-Content "$dir\cp-errors.txt" $guest.errors; Set-Content "$dir\debug.html" $guest.debug
   $misses = @(Get-PveMisses $guest.debug)
   $timings = @("$($guest.log)" -split "`r?`n" | Where-Object { $_ -match '^\[t\]' } | ForEach-Object { $_.Trim() })
