@@ -2,6 +2,7 @@ package host
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -61,6 +62,37 @@ func TestEnabledFeaturesJSON(t *testing.T) {
 		got, err := enabledFeaturesJSON(run)
 		if (err != nil) != c.wantErr || got != c.want || dismCalls != c.wantDISMCalls {
 			t.Errorf("%s: got %q, %v (dism calls %d)", c.name, got, err, dismCalls)
+		}
+	}
+}
+
+func TestEnableFeature(t *testing.T) {
+	fail := errors.New("One or several parent features are disabled")
+	cases := []struct {
+		name         string
+		cmdlet, dism error
+		wantErr      bool
+		wantDISM     bool
+	}{
+		{"cmdlet works", nil, nil, false, false},
+		{"cmdlet fails, dism.exe works", fail, nil, false, true},
+		{"both fail: the cmdlet's error", fail, errors.New("dism.exe exit 50"), true, true},
+	}
+	for _, c := range cases {
+		usedDISM := false
+		run := func(s string) (string, error) {
+			if strings.Contains(s, "dism.exe") {
+				usedDISM = true
+				if !strings.Contains(s, "/featurename:'TFTP' /all") {
+					t.Errorf("%s: dism.exe call %q", c.name, s)
+				}
+				return "", c.dism
+			}
+			return "", c.cmdlet
+		}
+		err := enableFeature(run, "TFTP")
+		if (err != nil) != c.wantErr || usedDISM != c.wantDISM || (c.wantErr && err != fail) {
+			t.Errorf("%s: err %v, dism used %v", c.name, err, usedDISM)
 		}
 	}
 }

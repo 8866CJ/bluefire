@@ -220,8 +220,6 @@ func (w *Windows) runPS(script string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
 // jsonList decodes ConvertTo-Json output, which is an object (not an array) when there is one item.
 func jsonList[T any](s string) []T {
 	var many []T
@@ -541,7 +539,7 @@ func (w *Windows) Package(name string) (bool, string, error) {
 func (w *Windows) PkgInstall(names ...string) error {
 	for _, n := range names {
 		if f, ok := strings.CutPrefix(n, "feature:"); ok {
-			if _, err := w.ps("Enable-WindowsOptionalFeature -Online -All -NoRestart -FeatureName " + psq(f) + " | Out-Null"); err != nil {
+			if err := enableFeature(w.ps, f); err != nil {
 				return err
 			}
 			continue

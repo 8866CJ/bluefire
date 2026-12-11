@@ -120,3 +120,20 @@ func enabledFeaturesJSON(run func(string) (string, error)) (string, error) {
 	}
 	return run(featuresDISM)
 }
+
+// enableFeature turns on an optional feature and its parents. The DISM cmdlet sometimes fails on a busy image
+// ("One or several parent features are disabled" even with -All, seen right after other feature changes);
+// dism.exe then gets one try, and the cmdlet's error is returned only if that fails too.
+func enableFeature(run func(string) (string, error), name string) error {
+	_, err := run("Enable-WindowsOptionalFeature -Online -All -NoRestart -FeatureName " + psq(name) + " | Out-Null")
+	if err == nil {
+		return nil
+	}
+	if _, derr := run("$o = & dism.exe /online /enable-feature /featurename:" + psq(name) + " /all /norestart /quiet; if ($LASTEXITCODE -notin 0, 3010) { throw \"dism.exe exit $LASTEXITCODE: $o\" }"); derr != nil {
+		return err
+	}
+	return nil
+}
+
+// psq quotes s as a PowerShell single-quoted string.
+func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
