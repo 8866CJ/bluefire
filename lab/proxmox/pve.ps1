@@ -361,7 +361,7 @@ function Start-PveRound([string]$Name) {
   Start-PveStudentJob $id forensics "cd `$HOME\Desktop; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iwr $CpZip -OutFile cp.zip -UseBasicParsing; Expand-Archive cp.zip . -Force; cd $CpDir; powershell -ExecutionPolicy Bypass -File .\Forensics-Report.ps1"
   $out = Wait-PveStudentJob $id forensics 20
   Set-Content "$dir\forensics.out" $out
-  Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force' 60 |
+  Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 60 |   # no notepad left (Win11's exits on its own) = failed last command = exit 1
     Set-Content "$dir\report.txt"
   @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir\round.json"
   $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + report ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
@@ -399,11 +399,22 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
 
   # Background windows (app updates, features, Defender scan) keep scoring after the main run: wait until max or quiet.
   Set-PvePhase $Name "settling: run done, waiting until the score hits max or stays put $SettleMinutes min (background windows still score)"
-  $last = $null; $since = Get-Date; $hardEnd = (Get-Date).AddMinutes(30)
+  # A window still working (a 20-minute LibreOffice MSI) can score after the score has stood still, so 'quiet' only counts
+  # once every window the run started ("<title> running in a new window") has logged "===== <title>   finished"
+  # (except the Defender scan window).
+  $pendingProbe = @"
+`$w = Join-Path (Get-ChildItem C:\Users\*\Desktop\$CpDir -Directory | Select-Object -First 1).FullName ''
+`$started = @(Get-ChildItem `$w -Filter 'cp-log-*.txt' | Select-String -Pattern '\[\+\] (.+) running in a new window' | ForEach-Object { `$_.Matches[0].Groups[1].Value } | Where-Object { `$_ -notmatch 'Defender' } | Sort-Object -Unique)   # a full Defender scan runs for hours and scores nothing
+`$errs = (Get-ChildItem C:\Users\*\Desktop\CP-Errors-*.txt -ErrorAction SilentlyContinue | Get-Content -ErrorAction SilentlyContinue) -join "``n"
+@(`$started | Where-Object { `$errs -notmatch ('===== ' + [regex]::Escape(`$_) + '\s+finished') }).Count
+"@
+  $last = $null; $since = Get-Date; $hardEnd = (Get-Date).AddMinutes(45); $pending = 0
   do {
     Start-Sleep 30
     $rep = try { Get-PveReport $id } catch { $null }; if (-not $rep) { continue }
     $sig = "$($rep.points)/$($rep.penalties)"; if ($sig -ne $last) { $last = $sig; $since = Get-Date }
+    $pending = try { [int](Invoke-PveGuest $id $pendingProbe 60 | Select-Object -Last 1) } catch { 0 }
+    if ($pending) { $since = Get-Date; Set-PvePhase $Name "settling: $pending background window(s) still working (app updates, features, Defender scan)" }
   } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
   $rep | ConvertTo-Json -Depth 6 | Set-Content "$dir\score.json"
 
