@@ -1,6 +1,9 @@
 package host
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestWindowsParsers(t *testing.T) {
 	raw := "\xff\xfe" // BOM
@@ -27,5 +30,37 @@ func TestWindowsParsers(t *testing.T) {
 	if !IcaclsGrantsEveryone("C:\\Shares Everyone:(OI)(CI)(F)\n          BUILTIN\\Administrators:(F)\n") ||
 		IcaclsGrantsEveryone("C:\\Shares Everyone:(OI)(CI)(RX)\n") || IcaclsGrantsEveryone("C:\\x BUILTIN\\Users:(F)\n") {
 		t.Fatal("icacls")
+	}
+}
+
+func TestEnabledFeaturesJSON(t *testing.T) {
+	fail := errors.New("timed out")
+	cases := []struct {
+		name          string
+		cim, dism     error
+		want          string
+		wantErr       bool
+		wantDISMCalls int
+	}{
+		{"wmi answers", nil, nil, `["TFTP"]`, false, 0},
+		{"wmi fails, dism answers", fail, nil, `["dism"]`, false, 1},
+		{"both fail: error, not an empty list", fail, fail, "", true, 1},
+	}
+	for _, c := range cases {
+		dismCalls := 0
+		run := func(s string) (string, error) {
+			if s == featuresCIM {
+				return `["TFTP"]`, c.cim
+			}
+			dismCalls++
+			if c.dism != nil {
+				return "", c.dism
+			}
+			return `["dism"]`, nil
+		}
+		got, err := enabledFeaturesJSON(run)
+		if (err != nil) != c.wantErr || got != c.want || dismCalls != c.wantDISMCalls {
+			t.Errorf("%s: got %q, %v (dism calls %d)", c.name, got, err, dismCalls)
+		}
 	}
 }

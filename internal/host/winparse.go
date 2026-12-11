@@ -103,3 +103,20 @@ func IcaclsGrantsEveryone(out string) bool {
 	}
 	return false
 }
+
+// Enabled optional features as a JSON list of names. WMI answers in seconds; Get-WindowsOptionalFeature goes
+// through DISM, which can take minutes (past the PowerShell timeout) while removed features wait for a reboot,
+// so it is only the fallback.
+const (
+	featuresCIM  = `@(Get-CimInstance Win32_OptionalFeature -Filter 'InstallState = 1' -ErrorAction Stop | ForEach-Object { $_.Name }) | ConvertTo-Json -Compress`
+	featuresDISM = `@(Get-WindowsOptionalFeature -Online | Where-Object { $_.State -eq 'Enabled' } | ForEach-Object { $_.FeatureName }) | ConvertTo-Json -Compress`
+)
+
+// enabledFeaturesJSON asks WMI, then DISM. When both fail it returns the error, so a feature check reads
+// unknown and never "removed".
+func enabledFeaturesJSON(run func(string) (string, error)) (string, error) {
+	if out, err := run(featuresCIM); err == nil {
+		return out, nil
+	}
+	return run(featuresDISM)
+}

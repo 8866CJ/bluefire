@@ -509,7 +509,7 @@ func (w *Windows) programs(name string) ([]program, error) {
 
 // features lists the enabled optional features (one generic query).
 func (w *Windows) features() (map[string]bool, error) {
-	out, err := w.ps(`@(Get-WindowsOptionalFeature -Online | Where-Object { $_.State -eq 'Enabled' } | ForEach-Object { $_.FeatureName }) | ConvertTo-Json -Compress`)
+	out, err := enabledFeaturesJSON(w.ps)
 	if err != nil {
 		return nil, err
 	}
