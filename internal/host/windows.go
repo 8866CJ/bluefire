@@ -36,6 +36,7 @@ type Windows struct {
 	secAt    time.Time
 	audCache map[string]string
 	audAt    time.Time
+	dc       *bool // domain controller; nil until asked
 
 	// Scoring-pass cache: query output by script, kept from BeginPass to the next BeginPass.
 	// nil outside the engine (builds and selftest change the system and must always read it live).
@@ -242,6 +243,9 @@ func rid(sid string) int {
 }
 
 func (w *Windows) Users() ([]User, error) {
+	if w.isDC() {
+		return w.dcUsers()
+	}
 	out, err := w.ps(`@(Get-LocalUser | ForEach-Object { $a=[ADSI]("WinNT://./"+$_.Name+",user"); [pscustomobject]@{Name=$_.Name;Enabled=[bool]$_.Enabled;SID=$_.SID.Value;Desc=[string]$_.Description;Expired=[int]$a.PasswordExpired.Value} }) | ConvertTo-Json -Compress`)
 	if err != nil {
 		return nil, err
@@ -259,6 +263,9 @@ func (w *Windows) Users() ([]User, error) {
 }
 
 func (w *Windows) Groups() ([]Group, error) {
+	if w.isDC() {
+		return w.dcGroups()
+	}
 	out, err := w.ps(`@(Get-LocalGroup | ForEach-Object { $m=@(); try { $m=@(([ADSI]("WinNT://./"+$_.Name+",group")).Invoke("Members") | ForEach-Object { $_.GetType().InvokeMember("Name","GetProperty",$null,$_,$null) }) } catch {}; [pscustomobject]@{Name=$_.Name;SID=$_.SID.Value;Members=$m} }) | ConvertTo-Json -Compress -Depth 4`)
 	if err != nil {
 		return nil, err
@@ -279,6 +286,9 @@ func (w *Windows) Groups() ([]Group, error) {
 }
 
 func (w *Windows) UserAdd(s UserSpec) error {
+	if w.isDC() {
+		return w.dcUserAdd(s)
+	}
 	if _, err := w.ps("New-LocalUser -Name " + psq(s.Name) + " -NoPassword -Description " + psq(s.Comment) + " | Out-Null"); err != nil {
 		return err
 	}
@@ -319,6 +329,9 @@ func (w *Windows) UserMod(name string, c UserChange) error {
 // refused by the password policy, so the policy is relaxed for the call and
 // then put back exactly as it was.
 func (w *Windows) SetPassword(name, plain, salt string) error {
+	if w.isDC() {
+		return w.dcSetPassword(name, plain)
+	}
 	set := func() error {
 		_, err := w.ps(`$u=[ADSI]("WinNT://./` + strings.ReplaceAll(name, `"`, "") + `,user"); $u.SetPassword(` + psq(plain) + `); $u.SetInfo()`)
 		return err
@@ -373,17 +386,27 @@ func (w *Windows) GroupDel(name string) error {
 	if _, ok := FindGroup(w, name); !ok {
 		return nil
 	}
+	if w.isDC() {
+		_, err := w.ps("Remove-ADGroup -Confirm:$false -Identity " + psq(name))
+		return err
+	}
 	return w.must("net.exe", "localgroup", name, "/delete")
 }
 func (w *Windows) GroupAddMember(group, user string) error {
 	if InGroup(w, group, user) {
 		return nil
 	}
+	if w.isDC() {
+		return w.dcGroupMember(group, user, true)
+	}
 	return w.must("net.exe", "localgroup", group, user, "/add")
 }
 func (w *Windows) GroupDelMember(group, user string) error {
 	if !InGroup(w, group, user) {
 		return nil
+	}
+	if w.isDC() {
+		return w.dcGroupMember(group, user, false)
 	}
 	return w.must("net.exe", "localgroup", group, user, "/delete")
 }
@@ -631,6 +654,7 @@ func (w *Windows) audit() (map[string]string, error) {
 }
 
 const appcmd = `C:\Windows\System32\inetsrv\appcmd.exe`
+const lsaKey = `HKLM:\SYSTEM\CurrentControlSet\Control\Lsa`
 
 func (w *Windows) PolicyGet(domain, key string) (string, error) {
 	switch domain {
@@ -654,6 +678,10 @@ func (w *Windows) PolicyGet(domain, key string) (string, error) {
 		return "", fmt.Errorf("audit subcategory %s: %w", key, ErrNotExist)
 	case "defender":
 		kind, prop, _ := strings.Cut(key, ":")
+		if kind == "exclusion" { // prop is a path; "True" while Defender skips it
+			out, err := w.ps("@((Get-MpPreference).ExclusionPath) -contains " + psq(prop))
+			return strings.TrimSpace(out), err
+		}
 		cmd := "Get-MpPreference"
 		if kind == "status" {
 			cmd = "Get-MpComputerStatus"
@@ -677,6 +705,34 @@ func (w *Windows) PolicyGet(domain, key string) (string, error) {
 			}
 		}
 		return "", fmt.Errorf("%s: %w", prop, ErrNotExist)
+	case "mitigation": // key is a system exploit-protection name (CFG, DEP ...): ON, OFF or NOTSET
+		out, err := w.ps("\"$((Get-ProcessMitigation -System)." + strings.Map(alnum, key) + ".Enable)\"")
+		return strings.TrimSpace(out), err
+	case "right": // key is a user right (SeInteractiveLogonRight ...); the value lists who holds it
+		return w.rightGet(key)
+	case "aduac": // key is user:flag (no_preauth, never_expires, not_required, reversible): True or False
+		u, flag, _ := strings.Cut(key, ":")
+		prop := adFlags[flag]
+		if prop == "" {
+			return "", fmt.Errorf("unknown account flag %s", flag)
+		}
+		return w.ps("[string](Get-ADUser " + psq(u) + " -Properties " + prop + ")." + prop)
+	case "dnsxfer": // key is a DNS zone; the value is who may transfer it (NoTransfer, TransferAnyServer ...)
+		return w.ps("[string](Get-DnsServerZone -Name " + psq(key) + ").SecureSecondaries")
+	case "bcd": // key is a boot setting of the current entry (nx); absent = Windows' default
+		out, _, err := w.Run("bcdedit.exe", "/enum", "{current}")
+		if err != nil {
+			return "", err
+		}
+		for _, l := range strings.Split(out, "\n") {
+			if f := strings.Fields(l); len(f) == 2 && strings.EqualFold(f[0], key) {
+				return f[1], nil
+			}
+		}
+		return "", fmt.Errorf("boot setting %s: %w", key, ErrNotExist)
+	case "lsa": // key is an LSA notification package; "True" while it is registered
+		out, err := w.ps("@((Get-ItemProperty " + psq(lsaKey) + ").'Notification Packages') -contains " + psq(key))
+		return strings.TrimSpace(out), err
 	case "wmi":
 		out, err := w.ps("@(Get-CimInstance -Namespace root/subscription -ClassName __EventFilter | ForEach-Object { $_.Name }) | ConvertTo-Json -Compress")
 		if err != nil {
@@ -766,6 +822,11 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 		inf, db := filepath.Join(dir, "bf-set.inf"), filepath.Join(dir, "bf-set.sdb")
 		defer os.Remove(inf)
 		defer os.Remove(db)
+		if w.isDC() {
+			if err := w.gpoEdit(domainPolicy, "System Access", key, value, false); err != nil {
+				return err
+			}
+		}
 		body := "[Unicode]\r\nUnicode=yes\r\n[System Access]\r\n" + key + " = " + value + "\r\n[Version]\r\nsignature=\"$CHICAGO$\"\r\nRevision=1\r\n"
 		if err := os.WriteFile(inf, []byte(body), 0o600); err != nil {
 			return err
@@ -775,10 +836,23 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 		w.mu.Lock()
 		w.audCache = nil
 		w.mu.Unlock()
+		if w.isDC() {
+			if err := w.gpoAudit(key, value); err != nil {
+				return err
+			}
+		}
 		s, f := AuditFlags(value)
 		return w.must("auditpol.exe", "/set", "/subcategory:"+key, "/success:"+s, "/failure:"+f)
 	case "defender":
-		_, prop, _ := strings.Cut(key, ":")
+		kind, prop, _ := strings.Cut(key, ":")
+		if kind == "exclusion" {
+			verb := "Remove"
+			if strings.EqualFold(value, "true") {
+				verb = "Add"
+			}
+			_, err := w.ps(verb + "-MpPreference -ExclusionPath " + psq(prop))
+			return err
+		}
 		v := value
 		if strings.EqualFold(v, "true") || strings.EqualFold(v, "false") {
 			v = "$" + strings.ToLower(v)
@@ -786,6 +860,36 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 			v = psq(v)
 		}
 		_, err := w.ps("Set-MpPreference -" + strings.Map(alnum, prop) + " " + v)
+		return err
+	case "mitigation":
+		verb := "-Enable "
+		if strings.EqualFold(value, "off") {
+			verb = "-Disable "
+		}
+		_, err := w.ps("Set-ProcessMitigation -System " + verb + strings.Map(alnum, key))
+		return err
+	case "right":
+		return w.rightSet(key, value)
+	case "aduac":
+		u, flag, _ := strings.Cut(key, ":")
+		prop := adFlags[flag]
+		if prop == "" {
+			return fmt.Errorf("unknown account flag %s", flag)
+		}
+		_, err := w.ps("Set-ADAccountControl -Identity " + psq(u) + " -" + prop + " $" + strings.ToLower(strconv.FormatBool(strings.EqualFold(value, "true"))))
+		return err
+	case "dnsxfer":
+		_, err := w.ps("Set-DnsServerPrimaryZone -Name " + psq(key) + " -SecureSecondaries " + strings.Map(alnum, value))
+		return err
+	case "bcd":
+		return w.must("bcdedit.exe", "/set", "{current}", strings.Map(alnum, key), strings.Map(alnum, value))
+	case "lsa":
+		add := ""
+		if strings.EqualFold(value, "true") {
+			add = "$v += " + psq(key) + "; "
+		}
+		_, err := w.ps("$k = " + psq(lsaKey) + "; $v = @((Get-ItemProperty $k).'Notification Packages' | Where-Object { $_ -and $_ -ne " + psq(key) + " }); " +
+			add + "Set-ItemProperty $k 'Notification Packages' ([string[]]$v) -Type MultiString")
 		return err
 	case "wmi":
 		n := psq(key)

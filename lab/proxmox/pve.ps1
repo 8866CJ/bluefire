@@ -230,7 +230,7 @@ function New-PveScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
   & $bf key $scn --seed $Seed --format html > "$RepoDir\coach-keys\$Name.key.html"
   $pass = [guid]::NewGuid().ToString('N')
   $hostname = ('BF-' + ($Name -replace '^bf-', '' -replace '[^A-Za-z0-9-]', '')).ToUpper(); $hostname = $hostname.Substring(0, [Math]::Min(15, $hostname.Length)).TrimEnd('-')
-  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b') } | ConvertTo-Json | Set-Content "$tmp\meta.json"
+  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b'); domain = $(if ($yaml -match '(?m)^domain:\s*["'']?([A-Za-z0-9.-]+)') { $Matches[1] } else { '' }) } | ConvertTo-Json | Set-Content "$tmp\meta.json"
   $iso = Join-Path $IsoDir "bf-scen-$Name.iso"; New-IsoFromFolder $tmp $iso 'BFSCEN'; Remove-Item $tmp -Recurse -Force
   try { $vol = Send-PveFile $iso (Get-PveCfg).isoStorage iso } finally { Remove-Item $iso }   # it holds the answers
   @{ vol = $vol; pass = $pass }
@@ -276,7 +276,7 @@ function Complete-PvePracticeVm([string]$Name, [int]$TimeoutMinutes = 90) {
   # build: bf-launch gone (run.ps1 deletes it on success), C:\Bluefire, README.html and the Forensics Question files.
   # A power-off or a quiet VM is not proof (a VMware build once powered off after 6 min with nothing built).
   $v = Get-PveVm $Name; $id = $v.vmid; $t0 = Get-Date; $end = $t0.AddMinutes($TimeoutMinutes); $kick = [datetime]::MinValue
-  $wantFq = $v.scenario -and ((Get-Content "$RepoDir\scenarios\$($v.scenario).yaml" -Raw) -match '(?m)^\s*forensics:')
+  $wantFq = $v.scenario -and ((Get-Content "$RepoDir\scenarios\$($v.scenario).yaml" -Raw) -match 'type:\s*forensics\.')
   while ($true) {
     if ((Get-Date) -gt $end) { $v.status = 'timeout'; Save-PveVm $v; return "$Name : no finished build after $TimeoutMinutes min (Watch-PveVm $Name)" }
     $p = try { Invoke-PveGuest $id $BuildProbe 60 | ConvertFrom-Json } catch { $null }   # null: booting / rebooting

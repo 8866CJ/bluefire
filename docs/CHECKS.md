@@ -105,11 +105,50 @@ The (you) account must stay usable: present, enabled and an administrator. Its p
 - Kind: penalty · OS: linux, windows
 - `user` (string, required): The (you) account.
 
+### `win.ad_account`
+
+Domain controller: an Active Directory account has a dangerous flag (no Kerberos pre-authentication = AS-REP roastable, password never expires, password not required, reversible encryption); scored when the flag is cleared.
+
+- Kind: scored · OS: windows
+- `user` (string, required): Account.
+- `setting` (enum, required): Which flag to set. One of: `no_preauth`, `never_expires`, `not_required`, `reversible`.
+
 ### `win.autologon`
 
 Windows logs an account in automatically at boot (with its password in the registry); scored when automatic logon is off.
 
 - Kind: scored · OS: windows
+
+### `win.group_member`
+
+A README user is in a privileged group (Domain Admins, Enterprise Admins, Backup Operators…) they must not be in; scored when removed.
+
+- Kind: scored · OS: windows
+- `group` (string, required): Group, e.g. `Domain Admins`.
+- `user` (string, required): README user to add.
+
+## Application security
+
+### `win.chrome_setting`
+
+A Google Chrome safety or privacy setting is off in the (you) user's Chrome profile (Preferences); scored when the profile has the expected value, or when the named Chrome policy enforces it.
+
+- Kind: scored · OS: windows
+- `label` (string, required): Answer-key wording, e.g. `Safe Browsing on`.
+- `pref` (string, required): Dot path in the Preferences JSON, e.g. `safebrowsing.enabled`.
+- `expect` (string, required): Expected value (`true`, `false`, a number).
+- `plant` (string, required): Value to plant.
+- `policy` (string): Optional Chrome policy name that also satisfies the check (HKLM\SOFTWARE\Policies\Google\Chrome).
+- `policy_expect` (string): Value the policy must have.
+
+## Backdoors
+
+### `win.lsa_package`
+
+An unknown DLL is registered as an LSA notification package (it would see every password change); scored when it is removed from the list. (Inert stand-in: no DLL is planted.)
+
+- Kind: scored · OS: windows
+- `name` (string): Package name, as listed in HKLM\SYSTEM\CurrentControlSet\Control\Lsa → Notification Packages. Default: `msv1_0aux`.
 
 ## Desktop and system settings
 
@@ -283,12 +322,24 @@ A kernel parameter is insecure; scored when the configured (and, where readable,
 - `expect` (string, required): Expected value, e.g. `1`.
 - `plant` (string, required): Insecure value to plant, e.g. `0`.
 
+### `win.boot_dep`
+
+Data Execution Prevention is limited to Windows' own programs at boot (nx OptIn); scored when it covers every program (OptOut or AlwaysOn).
+
+- Kind: scored · OS: windows
+
 ### `win.defender`
 
 Microsoft Defender protection is weakened: real-time protection off, cloud protection off, or tamper protection off. Real-time and cloud are planted by the build (tamper protection must be off in the base image for that to work); tamper protection can only be verified, so the base image must have it off.
 
 - Kind: scored · OS: windows
-- `setting` (enum, required): Which protection. One of: `realtime`, `cloud`, `tamper`.
+- `setting` (enum, required): Which protection. `exclusion` plants an exclusion for the whole C: drive. One of: `realtime`, `cloud`, `tamper`, `exclusion`.
+
+### `win.exploit_protection`
+
+Control Flow Guard is switched off system-wide in Exploit protection; scored when it is on (or back to the default).
+
+- Kind: scored · OS: windows
 
 ### `win.firewall_profile`
 
@@ -569,6 +620,14 @@ A local security policy value is weak (password history, age, length, complexity
 - `expect` (string, required): Expected value: `>=10`, `1`, `0` …
 - `plant` (string, required): Weak value to plant.
 
+### `win.user_right`
+
+An account that should not have it is granted a user right (log on locally, trusted for delegation, debug programs…); scored when the account no longer holds it. On a domain controller it is planted in the Default Domain Controllers Policy.
+
+- Kind: scored · OS: windows
+- `right` (string, required): Right as secedit names it, e.g. `SeEnableDelegationPrivilege`, `SeInteractiveLogonRight`.
+- `account` (string, required): Account or group to grant it to, e.g. `Guest` or a user.
+
 ## Service hardening
 
 ### `apache.directory_listing`
@@ -690,12 +749,25 @@ Accounts with blank passwords may log on over the network; scored when that is l
 
 - Kind: scored · OS: windows
 
+### `win.dns_zone_transfer`
+
+Domain controller: a DNS zone may be transferred to any server; scored when transfers are off or limited to the zone's name servers or listed servers.
+
+- Kind: scored · OS: windows
+- `zone` (string): Zone (default: the scenario's domain).
+
 ### `win.iis`
 
 IIS is misconfigured: directory browsing is on, or the FTP service accepts anonymous logins; scored when turned off. (Anonymous FTP is scored on the authentication setting rather than on write permission.)
 
 - Kind: scored · OS: windows
 - `setting` (enum, required): Which setting. One of: `directory_browsing`, `ftp_anonymous`.
+
+### `win.local_policy_updates`
+
+The local Group Policy file (Registry.pol) and the registry both turn automatic updates off; scored when neither does. Fixing only the registry is undone at the next policy refresh.
+
+- Kind: scored · OS: windows
 
 ### `win.rdp_nla`
 

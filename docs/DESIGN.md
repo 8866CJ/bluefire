@@ -56,6 +56,7 @@ services: {critical: [ssh]}    # required; everything else is fair game for scor
 software: {required: [firefox], authorized_tools: [nmap]}
 firewall: ufw                  # naming another firewall + UFW checks is a validation error
 routes_traffic: false
+domain: corp.internal          # Windows Server only: the lab promotes it to the first DC of this domain before the build (services.critical must list ad and dns)
 business_dirs: [/srv/media]
 packages: {deb_cache: ./debs, msi_cache: ./msi}
 engine: {interval: 60, notifications: true, sounds: false, scoreboard: {url: ..., round_key: ...}}

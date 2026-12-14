@@ -464,6 +464,48 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.ad_account"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "setting": {
+                    "description": "Which flag to set.",
+                    "enum": [
+                      "no_preauth",
+                      "never_expires",
+                      "not_required",
+                      "reversible"
+                    ],
+                    "type": "string"
+                  },
+                  "user": {
+                    "description": "Account.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user",
+                  "setting"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "win.autologon"
               }
             }
@@ -473,6 +515,155 @@
               "params": {
                 "additionalProperties": false,
                 "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.group_member"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "group": {
+                    "description": "Group, e.g. `Domain Admins`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "user": {
+                    "description": "README user to add.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "group",
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.chrome_setting"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value (`true`, `false`, a number).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "label": {
+                    "description": "Answer-key wording, e.g. `Safe Browsing on`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Value to plant.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "policy": {
+                    "description": "Optional Chrome policy name that also satisfies the check (HKLM\\SOFTWARE\\Policies\\Google\\Chrome).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "policy_expect": {
+                    "description": "Value the policy must have.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "pref": {
+                    "description": "Dot path in the Preferences JSON, e.g. `safebrowsing.enabled`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "label",
+                  "pref",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.lsa_package"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "msv1_0aux",
+                    "description": "Package name, as listed in HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa → Notification Packages.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
                 "type": "object"
               }
             }
@@ -1288,6 +1479,24 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.boot_dep"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "win.defender"
               }
             }
@@ -1298,11 +1507,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "setting": {
-                    "description": "Which protection.",
+                    "description": "Which protection. `exclusion` plants an exclusion for the whole C: drive.",
                     "enum": [
                       "realtime",
                       "cloud",
-                      "tamper"
+                      "tamper",
+                      "exclusion"
                     ],
                     "type": "string"
                   }
@@ -1310,6 +1520,24 @@
                 "required": [
                   "setting"
                 ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.exploit_protection"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
                 "type": "object"
               }
             }
@@ -2621,6 +2849,47 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.user_right"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "account": {
+                    "description": "Account or group to grant it to, e.g. `Guest` or a user.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "right": {
+                    "description": "Right as secedit names it, e.g. `SeEnableDelegationPrivilege`, `SeInteractiveLogonRight`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "right",
+                  "account"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "apache.directory_listing"
               }
             }
@@ -3291,6 +3560,34 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.dns_zone_transfer"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "zone": {
+                    "description": "Zone (default: the scenario's domain).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "win.iis"
               }
             }
@@ -3312,6 +3609,24 @@
                 "required": [
                   "setting"
                 ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.local_policy_updates"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
                 "type": "object"
               }
             }
@@ -3643,7 +3958,11 @@
             "user.unauthorized",
             "user.weak_password",
             "user.you",
+            "win.ad_account",
             "win.autologon",
+            "win.group_member",
+            "win.chrome_setting",
+            "win.lsa_package",
             "browser.default",
             "browser.not_snap",
             "browser.policy",
@@ -3664,7 +3983,9 @@
             "firewall.ufw_extra_rule",
             "firewall.ufw_required_rule",
             "sysctl.setting",
+            "win.boot_dep",
             "win.defender",
+            "win.exploit_protection",
             "win.firewall_profile",
             "apt.periodic",
             "apt.rogue_source",
@@ -3701,6 +4022,7 @@
             "policy.pam_remember",
             "win.audit",
             "win.secpol",
+            "win.user_right",
             "apache.directory_listing",
             "apache.setting",
             "config.keep",
@@ -3714,7 +4036,9 @@
             "vsftpd.setting",
             "web.exposed",
             "win.blank_passwords",
+            "win.dns_zone_transfer",
             "win.iis",
+            "win.local_policy_updates",
             "win.rdp_nla",
             "win.registry",
             "win.remote_assistance",
@@ -3773,6 +4097,11 @@
         "medium",
         "hard"
       ],
+      "type": "string"
+    },
+    "domain": {
+      "description": "Windows Server only: promote the machine to the first domain controller of this Active Directory domain (e.g. aldermoor.internal) before the build. services.critical must then list ad and dns.",
+      "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
       "type": "string"
     },
     "engine": {

@@ -272,7 +272,7 @@ func init() {
 	check.Register(&check.Type{
 		Name: "win.defender", Category: "Kernel and network", OS: windows,
 		Summary: "Microsoft Defender protection is weakened: real-time protection off, cloud protection off, or tamper protection off. Real-time and cloud are planted by the build (tamper protection must be off in the base image for that to work); tamper protection can only be verified, so the base image must have it off.",
-		Params:  []check.Param{{Name: "setting", Kind: "enum", Enum: []string{"realtime", "cloud", "tamper"}, Required: true, Help: "Which protection."}},
+		Params:  []check.Param{{Name: "setting", Kind: "enum", Enum: []string{"realtime", "cloud", "tamper", "exclusion"}, Required: true, Help: "Which protection. `exclusion` plants an exclusion for the whole C: drive."}},
 		New: func(p P, f *Facts) check.Module {
 			switch p.Str("setting") {
 			case "cloud":
@@ -280,6 +280,9 @@ func init() {
 					dedupe: "defender:cloud", domain: "defender", key: "pref:MAPSReporting", expect: ">=1", plant: "0"}
 			case "tamper":
 				return &tamperCheck{}
+			case "exclusion":
+				return &polModule{title: "Defender no longer excludes the whole C: drive", fix: "Windows Security → Virus & threat protection settings → Exclusions → remove `C:\\` (`Remove-MpPreference -ExclusionPath 'C:\\'`).",
+					dedupe: "defender:exclusion", domain: "defender", key: `exclusion:C:\`, expect: "False", plant: "True", def: "False"}
 			}
 			return &polModule{title: "Defender real-time protection on", fix: "Windows Security → Virus & threat protection settings → Real-time protection → On.",
 				dedupe: "defender:realtime", domain: "defender", key: "pref:DisableRealtimeMonitoring", expect: "False", plant: "True"}
@@ -287,6 +290,7 @@ func init() {
 		Fixtures: []check.Fixture{
 			{Name: "realtime", Params: P{"setting": "realtime"}, Fix: func(h host.Host) error { return h.PolicySet("defender", "pref:DisableRealtimeMonitoring", "False") }},
 			{Name: "cloud", Params: P{"setting": "cloud"}, Fix: func(h host.Host) error { return h.PolicySet("defender", "pref:MAPSReporting", "2") }},
+			{Name: "exclusion", Params: P{"setting": "exclusion"}, Setup: func(h host.Host) error { return h.PolicySet("defender", `exclusion:C:\`, "False") }, Fix: func(h host.Host) error { return h.PolicySet("defender", `exclusion:C:\`, "False") }},
 			{Name: "tamper", FakeOnly: true, KeepsFix: true, Params: P{"setting": "tamper"}, Fix: func(h host.Host) error { return h.PolicySet("defender", "status:IsTamperProtected", "True") }}},
 	})
 	check.Register(&check.Type{

@@ -209,8 +209,10 @@ Give each team a copy of the image. When they boot it and log in:
 * **README** on the desktop tells them the scenario, the authorized users and
   administrators, required services and tasks. On harder scenarios some
   requirements are only in the story text, so they have to read carefully.
-* **Forensics Question** files on the desktop: they type the answer after
-  `ANSWER:` on the last line and save. Only the last answer line counts.
+* **Forensics Question** files on the desktop: laid out like the real CyberPatriot
+  ones (an example block, a ruler, then the scored question). They type the answer in
+  place of `<Type Answer Here>` below the ruler and save. Only the last answer line
+  below the ruler counts.
 * With `engine: {start_button: true}` in the scenario (Windows), logging in opens a
   full-screen page instead of the desktop: "Preparing your image" while the first
   scoring pass runs, then a **Start round** button. The round clock starts when

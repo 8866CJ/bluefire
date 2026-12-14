@@ -49,7 +49,29 @@ if ($env:COMPUTERNAME -ne $meta.hostname) {
   exit 0
 }
 
-# Stage 2: build.
+# Stage 2 (scenarios with domain:): promote to the first domain controller of a new forest, then reboot (this task runs again).
+if ($meta.domain -and (Get-CimInstance Win32_ComputerSystem).DomainRole -lt 4) {
+  "promoting $env:COMPUTERNAME to the domain controller of $($meta.domain)"
+  Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools | Out-String
+  # The built-in Administrator becomes the domain's; promotion refuses a blank or weak password on it.
+  $dsrm = 'Bf#' + $meta.pass + 'aA1!'
+  net.exe user Administrator $dsrm | Out-Null
+  $nb = (($meta.domain -split '\.')[0] -replace '[^A-Za-z0-9]', '').ToUpper(); $nb = $nb.Substring(0, [Math]::Min(15, $nb.Length))
+  Import-Module ADDSDeployment
+  $r = Install-ADDSForest -DomainName $meta.domain -DomainNetbiosName $nb -InstallDns -SafeModeAdministratorPassword (ConvertTo-SecureString $dsrm -AsPlainText -Force) -NoRebootOnCompletion -Force -WarningAction SilentlyContinue
+  $r | Out-String
+  if ("$($r.Status)" -ne 'Success') { Stop-Failed "domain controller promotion failed: $($r.Message)" }
+  Stop-Transcript | Out-Null
+  Restart-Computer -Force
+  exit 0
+}
+
+# Stage 3: build.
+if ($meta.domain) {
+  # The first boot of a new DC takes minutes before Active Directory answers.
+  for ($i = 0; $i -lt 60; $i++) { try { Get-ADDomain -ErrorAction Stop | Out-Null; break } catch { Start-Sleep 10 } }
+  try { "domain $((Get-ADDomain -ErrorAction Stop).DNSRoot) is up" } catch { Stop-Failed "Active Directory did not come up after promotion: $_" }
+}
 if ((Get-MpComputerStatus).IsTamperProtected) { Stop-Failed 'Tamper Protection is on in this template' }
 if ($meta.iis) { Install-WindowsFeature Web-Server, Web-Ftp-Server, Web-Mgmt-Console | Out-String }
 

@@ -89,6 +89,7 @@ func Schema() S {
 		"firewall":       enum("ufw", "nftables", "firewalld", "iptables", "windows", "none"),
 		"routes_traffic": S{"type": "boolean", "description": "True if the README says this machine forwards packets."},
 		"business_dirs":  merge(strs(), S{"description": "Directories whose files (including media) are business data and must be kept."}),
+		"domain":         S{"type": "string", "pattern": `^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`, "description": "Windows Server only: promote the machine to the first domain controller of this Active Directory domain (e.g. aldermoor.internal) before the build. services.critical must then list ad and dns."},
 		"bind_addr":      S{"type": "string", "pattern": `^[0-9.]+$`, "description": "Address inert listeners bind to (default 127.0.0.1; set to a lab-subnet address if you want them visible to scanners)."},
 		"packages": obj(S{
 			"deb_cache": S{"type": "string", "description": "Directory of .deb files; when set, nothing is downloaded."},

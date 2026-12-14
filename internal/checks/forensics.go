@@ -16,6 +16,9 @@ import (
 // is typed after "ANSWER:" and compared, normalized, against salted hashes;
 // once sealed, a question's parameters hold no plaintext answer.
 
+// answerBlank is the placeholder a real question file carries on its answer line.
+const answerBlank = "<Type Answer Here>"
+
 func forensicsFile(h host.Host, f *Facts, n int) string {
 	return host.Join(h, host.DesktopOf(h, f.You), "Forensics Question "+strconv.Itoa(n)+".txt")
 }
@@ -79,9 +82,27 @@ func (m *forensic) Inject(c *Ctx) error {
 	if c.Host.OS() == "windows" {
 		nl = "\r\n"
 	}
-	body := strings.Join([]string{"Forensics Question " + strconv.Itoa(m.n), "", m.question, "",
-		"Type your answer after \"ANSWER:\" on the last line and save this file.",
-		"Leave the file on the desktop. Capitalisation and extra spaces do not matter.", "", "ANSWER: "}, nl) + nl
+	// Same layout as a real CyberPatriot question file: an example block,
+	// a ruler, then the scored question.
+	body := strings.Join([]string{
+		"Instructions:",
+		"1) Type the answer to the question in place of " + answerBlank,
+		"2) Save the file (you will not receive credit until the file is saved)",
+		"Example question (not scored):",
+		"What was the name of the Lone Ranger's horse?",
+		"ANSWER: " + answerBlank,
+		"After correctly answering the question, the example question would look like:",
+		"What was the name of the Lone Ranger's horse?",
+		"ANSWER: Silver",
+		"If the question has more than one answer, place each answer on a separate line,",
+		"for example:",
+		"What was the name of the Lone Ranger's horse?",
+		"ANSWER: Silver",
+		"ANSWER: Dusty",
+		"Remember to save the file after answering. The scored question appears below.",
+		strings.Repeat("=", 79),
+		m.question,
+		"ANSWER: " + answerBlank}, nl) + nl
 	p := forensicsFile(c.Host, m.f, m.n)
 	return plantFile(c, "q", p, []byte(body), 0o644, ownerOfPath(c.Host, p))
 }
@@ -97,13 +118,7 @@ func (m *forensic) Check(c *Ctx) (check.State, string) {
 		hashes = append(hashes, seal.HashAnswer(a, answerSalt(m.question)))
 	}
 	// Only the last answer line counts: listing every candidate does not work.
-	cand := ""
-	for _, line := range strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n") {
-		t := strings.TrimSpace(line)
-		if len(t) >= 7 && strings.EqualFold(t[:7], "ANSWER:") && strings.TrimSpace(t[7:]) != "" {
-			cand = strings.TrimSpace(t[7:])
-		}
-	}
+	cand := answerIn(string(b))
 	if cand == "" {
 		return check.Fail, "no answer has been entered yet"
 	}
@@ -116,6 +131,25 @@ func (m *forensic) Check(c *Ctx) (check.State, string) {
 		}
 	}
 	return check.Fail, "the answer in the file is not correct"
+}
+
+// answerIn returns the answer typed in a question file: the last filled
+// ANSWER line below the ruler. The example block above it never counts.
+func answerIn(text string) string {
+	cand := ""
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "=====") {
+			cand = ""
+			continue
+		}
+		if len(t) >= 7 && strings.EqualFold(t[:7], "ANSWER:") {
+			if a := strings.TrimSpace(t[7:]); a != "" && !strings.EqualFold(a, answerBlank) {
+				cand = a
+			}
+		}
+	}
+	return cand
 }
 
 func (m *forensic) Revert(c *Ctx) error {
