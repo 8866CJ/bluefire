@@ -44,6 +44,7 @@ var servicePhrase = map[string]string{
 	"ftp":        "Partners still exchange files with us over FTP; the FTP service must remain operational.",
 	"smb":        "Departments rely on the file shares hosted here; file and printer sharing must keep working.",
 	"dns":        "This machine answers DNS queries for the office and must keep doing so.",
+	"ad":         "This server is the organization's domain controller: Active Directory, Kerberos sign-in and the domain's DNS must keep working.",
 	"bind9":      "This machine answers DNS queries for the office and must keep doing so.",
 	"postfix":    "Outbound mail is relayed through Postfix on this machine; mail delivery must not be interrupted.",
 	"cups":       "The front-office printers are shared from this machine through CUPS, which must keep running.",
@@ -53,7 +54,7 @@ func servicePretty(s string) string {
 	names := map[string]string{"ssh": "OpenSSH server (sshd)", "vsftpd": "FTP server (vsftpd)", "apache2": "Apache web server",
 		"nginx": "nginx web server", "samba": "Samba file sharing (smbd)", "mysql": "MySQL/MariaDB database server", "mariadb": "MariaDB database server",
 		"x2goserver": "X2Go server", "rdp": "Remote Desktop Services", "iis": "IIS web server (World Wide Web Publishing)", "ftp": "FTP service",
-		"smb": "File and printer sharing (Server service)", "dns": "DNS server", "bind9": "DNS server (BIND)", "postfix": "Postfix mail server", "cups": "CUPS print server"}
+		"smb": "File and printer sharing (Server service)", "dns": "DNS server", "ad": "Active Directory Domain Services", "bind9": "DNS server (BIND)", "postfix": "Postfix mail server", "cups": "CUPS print server"}
 	if n, ok := names[strings.ToLower(s)]; ok {
 		return n
 	}
@@ -110,6 +111,9 @@ func Readme(r *scenario.Resolved) *Model {
 	// Requirements woven into the prose: critical services, routing, business
 	// data, plus whatever sentences individual checks contribute.
 	var prose []string
+	if sc.Domain != "" {
+		prose = append(prose, fmt.Sprintf("The Active Directory domain is %s. User accounts are domain accounts: manage them in Active Directory Users and Computers.", strings.ToLower(sc.Domain)))
+	}
 	for _, s := range sc.Services.Critical {
 		if p, ok := servicePhrase[strings.ToLower(s)]; ok {
 			prose = append(prose, p)

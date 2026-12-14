@@ -131,6 +131,7 @@ type Scenario struct {
 	RoutesTraffic bool     `yaml:"routes_traffic"`
 	BusinessDirs  []string `yaml:"business_dirs"`
 	BindAddr      string   `yaml:"bind_addr"`
+	Domain        string   `yaml:"domain"`
 	Packages      struct {
 		DebCache string `yaml:"deb_cache"`
 		MSICache string `yaml:"msi_cache"`
@@ -262,7 +263,7 @@ func Load(file string, data []byte, seed *int64) (res *Resolved, diags []Diag) {
 	r.Facts = check.Facts{OS: OSFamily(sc.Target.OS), Distro: sc.Target.OS, You: sc.You.Name, Admins: sc.Users.Admins,
 		Users: sc.Users.Standard, CriticalServices: sc.Services.Critical, Required: sc.Software.Required,
 		AuthorizedTools: sc.Software.AuthorizedTools, Firewall: sc.Firewall, RoutesTraffic: sc.RoutesTraffic,
-		BusinessDirs: sc.BusinessDirs, BindAddr: sc.BindAddr}
+		BusinessDirs: sc.BusinessDirs, BindAddr: sc.BindAddr, Domain: strings.ToLower(sc.Domain)}
 	if r.Facts.BindAddr == "" {
 		r.Facts.BindAddr = "127.0.0.1"
 	}

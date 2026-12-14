@@ -141,7 +141,7 @@ An outside review of the finished code (28 findings) led to these changes:
 - **Engine starts at the next boot, not during the build** (`--start` for testing), so a template left running does not consume round time or give every clone the same identity.
 - **Debug passphrase off the command line** (`--debug-pass-file`, `$BLUEFIRE_DEBUG_PASS`), a lock-out on the debug page, and same-origin checks on the engine's local POST endpoints.
 - **Suspend is not an engine stop:** running time excludes suspend (CLOCK_MONOTONIC / unbiased interrupt time).
-- **Forensics:** only the last `ANSWER:` line counts.
+- **Forensics:** only the last `ANSWER:` line below the ruler counts; the example block above it never does.
 - **Host read errors give Unknown**, not Pass or Fail, for account checks and Windows program checks.
 - **Windows:** lock-out no longer reads as "password matches"; program, feature, Defender and WMI queries are generic and filtered in-process so the PowerShell log does not name what is being looked for; IIS values are read with `appcmd /text:`; engine directories get an Administrators/SYSTEM-only ACL; files for an account without a profile go to the Public desktop; the default WMI filter name no longer collides with a built-in one.
 - **Harness:** every fixture now also runs Inject → Revert with nothing in between and compares the machine, which caught one more revert bug (MySQL account).

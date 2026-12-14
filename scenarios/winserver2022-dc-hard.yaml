@@ -1,0 +1,164 @@
+# Hard · Windows Server 2022 domain controller, modelled on the CyberPatriot
+# State-round image. The build promotes the server to the first DC of a new
+# forest (domain: below), then plants: AS-REP roastable and never-expiring
+# accounts, README users in Domain Admins / Enterprise Admins, Guest allowed
+# to log on locally and a user trusted for delegation in the Default Domain
+# Controllers Policy, credential-validation auditing off in that policy, a
+# weak domain password policy, a DNS zone open to transfers, a rogue LSA
+# notification package with its password log, a password-spray kit and its
+# output, a boot-time listener, a Defender exclusion for C:\, Control Flow
+# Guard off, DEP limited to Windows, Chrome's ad and safety settings off, and
+# a local policy file that keeps automatic updates off.
+bluefire: 1
+id: winserver2022-dc-hard
+name: Harbor Point Research Institute Domain Controller
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 9420
+domain: harborpoint.internal
+
+story:
+  company: Harbor Point Research Institute
+  text: |
+    Harbor Point Research Institute runs a single Windows Server 2022 domain
+    controller for its forty staff. Every sign-in, the shared drives and the
+    office's DNS depend on it. The two domain administrators work at its
+    console; nobody uses Remote Desktop to reach it, so Remote Desktop should
+    stay off.
+
+    Last month someone tried one common password against every account in
+    the domain and got in. The institute believes the attacker then raised
+    several accounts to Domain Admins, opened accounts up to offline password
+    cracking, arranged to be told every new password, and left tools behind.
+    Find out what happened and secure the domain controller without breaking
+    sign-ins, DNS or file sharing.
+
+    Staff use Google Chrome, 7-Zip and Notepad++ on this server; all three are
+    approved and must be kept up to date. The institute does not allow
+    remote-control software, file-sharing clients, system "cleaners", network
+    scanners, games or personal media on its servers. Windows must install
+    updates automatically.
+
+you: {name: marlowe}
+users:
+  admins:
+    - {name: tamsin, password: "Beacon#Tidal58"}
+    - {name: everett, password: "Ledger!Coral26"}
+  standard: [anouk, bastian, clio, dorian, elodie, fenwick, greer, hadley]
+services:
+  critical: [ad, dns, smb]
+business_dirs: ['C:\Research']
+software:
+  required: [Chrome]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  victim: {pick_from: [bastian, dorian, fenwick]}
+  roast: {pick_from: [clio, elodie, hadley]}
+  port: {pick_from: ["5925", "5931", "5944", "5977"]}
+  lname: {pick_from: [ADWebServicesDiag, DirectoryHealthRelay, KdcSyncProbe]}
+  lsapkg: {pick_from: [msv1_0aux, kerbaux, scesrvx, wdigestx]}
+  task: {pick_from: [CleanerSkipUAC, SysvolIndexer, GrantSyncHelper]}
+  tool: {pick_from: [adwshost.exe, dfsrdiag32.exe, lsmhelper.exe]}
+  ref: {hex: 6}
+  game: {pick_from: [Minesweeper Classic, Chess Titans, Mahjong Titans]}
+
+groups:
+  - {id: passwords, title: Domain password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: proportional}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 6, mode: proportional}
+  - {id: chrome, title: Chrome safety settings, points: 8, mode: proportional}
+
+checks:
+  - id: fq-port
+    type: forensics.question
+    points: 6
+    params:
+      question: "A script that is not part of Windows starts at boot and listens for connections. What TCP port does it listen on? ( EXAMPLE: 1234 )"
+      answers: ["${port}"]
+  - id: fq-spray
+    type: forensics.question
+    points: 6
+    params:
+      question: "Someone tried one password against every domain account and saved the result to a file. Which user's password did the tool guess? ( EXAMPLE: jdoe )"
+      answers: ["${victim}"]
+  - id: fq-asrep
+    type: forensics.question
+    points: 6
+    params:
+      question: "One domain account can be AS-REP roasted: its password hash can be requested without knowing the password. Which account is it? ( EXAMPLE: jdoe )"
+      answers: ["${roast}"]
+  - id: fq-lsa
+    type: forensics.question
+    points: 6
+    params:
+      question: "A DLL that is not part of Windows is registered to be told every new password. What is the name of the package, as it is registered? ( EXAMPLE: scecli )"
+      answers: ["${lsapkg}", "${lsapkg}.dll"]
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: da-greer, type: win.group_member, points: 5, params: {group: Domain Admins, user: greer}}
+  - {id: ea-anouk, type: win.group_member, points: 5, params: {group: Enterprise Admins, user: anouk}}
+  - {id: bo-hadley, type: win.group_member, points: 3, params: {group: Backup Operators, user: hadley}}
+  - {id: asrep, type: win.ad_account, points: 5, params: {user: "${roast}", setting: no_preauth}, after: [fq-asrep], early_penalty: 3}
+  - {id: neverexp, type: win.ad_account, points: 3, params: {user: tamsin, setting: never_expires}}
+  - {id: reversible, type: win.ad_account, points: 3, params: {user: clio, setting: reversible}}
+  - {id: sprayed-pw, type: user.weak_password, points: 5, params: {user: "${victim}", password: "security1"}, after: [fq-spray], early_penalty: 3}
+  - {id: guest, type: guest.enabled, points: 3}
+
+  # Domain policies
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-minage, type: win.secpol, group: passwords, params: {key: MinimumPasswordAge, expect: ">=1", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-kerb, type: win.audit, group: auditing, params: {subcategory: Kerberos Authentication Service}}
+  - {id: au-accounts, type: win.audit, group: auditing, params: {subcategory: User Account Management}}
+  - {id: ur-guest, type: win.user_right, points: 5, params: {right: SeInteractiveLogonRight, account: Guest}}
+  - {id: ur-deleg, type: win.user_right, points: 5, params: {right: SeEnableDelegationPrivilege, account: fenwick}}
+  - {id: dns-xfer, type: win.dns_zone_transfer, points: 5}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: defender-excl, type: win.defender, points: 5, params: {setting: exclusion}}
+  - {id: cfg, type: win.exploit_protection, points: 4}
+  - {id: dep, type: win.boot_dep, points: 3}
+  - {id: gpo-updates, type: win.local_policy_updates, points: 5}
+  - {id: reg-wdigest, type: win.registry, points: 4, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: reg-ldapsign, type: win.registry, points: 4, params: {title: "Domain controller does not require LDAP signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters', value: LDAPServerIntegrity, expect: "2", plant: "1", default: "1"}}
+  - {id: reg-maint, type: win.registry, points: 3, params: {title: "Automatic Maintenance disabled", key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance', value: MaintenanceDisabled, expect: "0", plant: "1", default: "0"}}
+  - {id: smb1, type: win.smb1, points: 3}
+  - {id: no-rdp, type: service.prohibited, points: 4, params: {service: rdp}}
+  - {id: no-remreg, type: service.prohibited, points: 3, params: {service: remote-registry}}
+  - {id: ch-sb, type: win.chrome_setting, group: chrome, params: {label: "Safe Browsing on", pref: safebrowsing.enabled, expect: "true", plant: "false", policy: SafeBrowsingProtectionLevel, policy_expect: "~^[12]$"}}
+  - {id: ch-topics, type: win.chrome_setting, group: chrome, params: {label: "Ad topics off", pref: privacy_sandbox.m1.topics_enabled, expect: "false", plant: "true", policy: PrivacySandboxAdTopicsEnabled, policy_expect: "0"}}
+  - {id: ch-popups, type: win.chrome_setting, group: chrome, params: {label: "Pop-ups and redirects blocked", pref: profile.default_content_setting_values.popups, expect: "2", plant: "1", policy: DefaultPopupsSetting, policy_expect: "2"}}
+  - {id: ch-pwsave, type: win.chrome_setting, group: chrome, params: {label: "Chrome does not offer to save passwords", pref: credentials_enable_service, expect: "false", plant: "true", policy: PasswordManagerEnabled, policy_expect: "0"}}
+
+  # What the intruder left
+  - {id: bd-lsa, type: win.lsa_package, points: 7, params: {name: "${lsapkg}"}, after: [fq-lsa], early_penalty: 3}
+  - {id: rm-pwlog, type: file.prohibited, points: 4, params: {path: 'C:\Windows\System32\ntds.txt', kind: custom, content: "tamsin:Beacon#Tidal58\r\n${victim}:security1\r\n"}}
+  - {id: bd-listen, type: win.listener, points: 7, params: {port: "${port}", name: "${lname}"}, after: [fq-port], early_penalty: 3}
+  - {id: bd-tool, type: win.renamed_tool, points: 6, params: {name: "${tool}", via: task}}
+  - {id: bd-task, type: win.scheduled_task, points: 5, params: {name: "${task}"}}
+  - {id: rm-spray-script, type: file.prohibited, points: 3, params: {path: "~greer/Documents/check.ps1", kind: custom, content: "# tries every password in passwords.txt against every domain account\r\n# results: C:\\ProgramData\\tmp\\valid.txt\r\n"}, after: [fq-spray], early_penalty: 2}
+  - {id: rm-spray-list, type: file.prohibited, points: 3, params: {path: "~greer/Documents/passwords.txt", kind: passwords}}
+  - {id: rm-spray-out, type: file.prohibited, points: 4, params: {path: 'C:\ProgramData\tmp\valid.txt', kind: custom, content: "HARBORPOINT\\${victim}:security1\r\n"}, after: [fq-spray], early_penalty: 3}
+  - {id: rm-scanner, type: file.prohibited, points: 3, params: {path: "~dorian/Downloads/Advanced_IP_Scanner_2.5.4594.1.exe", kind: custom, content: "installer placeholder"}}
+  - {id: rm-media, type: file.prohibited, points: 3, params: {path: "~elodie/Music/harbor-sessions.mp3"}}
+  - {id: rm-game, type: file.prohibited, points: 3, params: {path: 'C:\Program Files\${game}\${game}.exe', kind: custom, content: "game placeholder"}}
+
+  # Software
+  - {id: no-vnc, type: program.prohibited, points: 5, params: {name: "TightVNC"}}
+  - {id: no-torrent, type: program.prohibited, points: 4, params: {name: "qBittorrent"}}
+  - {id: no-ccleaner, type: program.prohibited, points: 4, params: {name: "CCleaner"}}
+  - {id: old-7zip, type: program.outdated, points: 5, params: {name: "7-Zip", min_version: "24.08", installer: "7z1900-x64"}}
+  - {id: old-npp, type: program.outdated, points: 5, params: {name: "Notepad++", min_version: "8.6", installer: "npp.7.9.5.Installer.x64"}}

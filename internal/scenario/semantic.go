@@ -113,6 +113,18 @@ func (v *semantic) facts() {
 			v.warn(l, c, "/firewall", "the README will name %s as the firewall; Bluefire only has scored checks for UFW, so no firewall checks can be used in this scenario", sc.Firewall)
 		}
 	}
+	if l, c := v.at("domain"); sc.Domain != "" {
+		if sc.Target.OS != "windows-server" {
+			v.err(l, c, "/domain", "only a Windows Server target can be a domain controller")
+		}
+		crit := map[string]bool{}
+		for _, s := range sc.Services.Critical {
+			crit[strings.ToLower(s)] = true
+		}
+		if !crit["ad"] || !crit["dns"] {
+			v.err(l, c, "/domain", "a domain controller needs ad and dns in services.critical")
+		}
+	}
 	if sc.Packages.DebCache != "" && fam == "windows" {
 		l, c := v.at("packages", "deb_cache")
 		v.err(l, c, "/packages/deb_cache", "deb_cache does not apply to a Windows target (use msi_cache)")

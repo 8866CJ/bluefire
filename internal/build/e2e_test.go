@@ -49,6 +49,14 @@ func builtImage(t *testing.T, name string, seed int64) (*scenario.Resolved, *hos
 	var h *host.Fake
 	if res.Facts.OS == "windows" {
 		h = host.NewFakeWindows(strings.Contains(res.Scenario.Target.OS, "server"))
+		if res.Facts.Domain != "" { // what the lab's promotion stage adds
+			for _, g := range []string{"Domain Admins", "Enterprise Admins"} {
+				h.GroupAdd(g)
+			}
+			for _, sv := range []string{"NTDS", "DNS", "Kdc", "Netlogon"} {
+				h.AddService(sv, host.Auto, true)
+			}
+		}
 	} else {
 		h = host.NewFakeLinux(res.Scenario.Target.OS, "22.04")
 	}

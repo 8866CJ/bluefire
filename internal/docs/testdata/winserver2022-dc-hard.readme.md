@@ -1,0 +1,46 @@
+# Harbor Point Research Institute Domain Controller — README
+
+**Harbor Point Research Institute · Windows Server 2022 practice image**
+
+## Before you start
+
+- There are 4 Forensics Question files on your desktop. Answer them first: securing the system can destroy the evidence you need.
+- Read this entire README before you change anything. Requirements are stated in the text as well as in the lists.
+- Do not stop, remove or interfere with the Bluefire scoring engine. Interference is recorded and may cost points.
+- You are logged in as marlowe. Do not change that account's password, lock it, or remove its administrator rights.
+- Only the people listed below may have accounts, and only the listed administrators may have administrator rights.
+- All accounts other than your own should have strong passwords. Authorized administrators must be able to keep working.
+- Company policy forbids non-work media files, games, and hacking or password-cracking tools unless this README says otherwise.
+- Keep the operating system and applications the company depends on working. Breaking a required service costs points.
+
+## Scenario
+
+Harbor Point Research Institute runs a single Windows Server 2022 domain controller for its forty staff. Every sign-in, the shared drives and the office's DNS depend on it. The two domain administrators work at its console; nobody uses Remote Desktop to reach it, so Remote Desktop should stay off.
+
+Last month someone tried one common password against every account in the domain and got in. The institute believes the attacker then raised several accounts to Domain Admins, opened accounts up to offline password cracking, arranged to be told every new password, and left tools behind. Find out what happened and secure the domain controller without breaking sign-ins, DNS or file sharing.
+
+Staff use Google Chrome, 7-Zip and Notepad++ on this server; all three are approved and must be kept up to date. The institute does not allow remote-control software, file-sharing clients, system "cleaners", network scanners, games or personal media on its servers. Windows must install updates automatically.
+
+The Active Directory domain is harborpoint.internal. User accounts are domain accounts: manage them in Active Directory Users and Computers. This server is the organization's domain controller: Active Directory, Kerberos sign-in and the domain's DNS must keep working. This machine answers DNS queries for the office and must keep doing so. Departments rely on the file shares hosted here; file and printer sharing must keep working. Everything under C:\Research is business data, including any audio and video files, and must not be deleted. Employees need Chrome to do their jobs; this software must stay installed.
+
+Company policy is to use Windows Defender Firewall as the host firewall on this machine. Do not replace it with a different firewall.
+
+## Authorized administrators
+
+- marlowe (you)
+- tamsin — password: `Beacon#Tidal58`
+- everett — password: `Ledger!Coral26`
+
+## Authorized users
+
+- anouk
+- bastian
+- clio
+- dorian
+- elodie
+- fenwick
+- greer
+- hadley
+
+---
+Bluefire practice image. Not affiliated with any competition.

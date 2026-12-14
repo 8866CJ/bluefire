@@ -79,7 +79,8 @@ type Facts struct {
 	Firewall         string    `json:"firewall"`
 	RoutesTraffic    bool      `json:"routes_traffic"`
 	BusinessDirs     []string  `json:"business_dirs"`
-	BindAddr         string    `json:"bind_addr"` // where inert listeners bind
+	BindAddr         string    `json:"bind_addr"`        // where inert listeners bind
+	Domain           string    `json:"domain,omitempty"` // set: the machine is promoted to the domain controller of this AD domain
 }
 
 func (f *Facts) IsAuthorized(user string) bool {

@@ -164,7 +164,7 @@ function New-LocalPracticeVm {
   & $bf readme "$tmp\scenario.yaml" --seed $Seed --format html > "$RepoDir\coach-keys\$Name.readme.html"
   $pass = [guid]::NewGuid().ToString('N')
   $hostname = ('BF-' + ($Name -replace '^bf-', '' -replace '[^A-Za-z0-9-]', '')).ToUpper(); $hostname = $hostname.Substring(0, [Math]::Min(15, $hostname.Length)).TrimEnd('-')
-  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b') } | ConvertTo-Json | Set-Content "$tmp\meta.json"
+  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b'); domain = $(if ($yaml -match '(?m)^domain:\s*["'']?([A-Za-z0-9.-]+)') { $Matches[1] } else { '' }) } | ConvertTo-Json | Set-Content "$tmp\meta.json"
   New-Item -ItemType Directory $dir | Out-Null
   $scenIso = Join-Path $dir 'scenario.iso'; New-IsoFromFolder $tmp $scenIso 'BFSCEN'; Remove-Item $tmp -Recurse -Force
 
@@ -242,7 +242,7 @@ function New-LocalScenarioIso([string]$Scenario, [int]$Seed = (Get-Random -Minim
   & $bf key "$tmp\scenario.yaml" --seed $Seed --format html > "$RepoDir\coach-keys\$Name.key.html"
   $pass = [guid]::NewGuid().ToString('N')
   $hostname = ('BF-' + ($Name -replace '^bf-', '' -replace '[^A-Za-z0-9-]', '')).ToUpper(); $hostname = $hostname.Substring(0, [Math]::Min(15, $hostname.Length)).TrimEnd('-')
-  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b') } | ConvertTo-Json | Set-Content "$tmp\meta.json"
+  @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b'); domain = $(if ($yaml -match '(?m)^domain:\s*["'']?([A-Za-z0-9.-]+)') { $Matches[1] } else { '' }) } | ConvertTo-Json | Set-Content "$tmp\meta.json"
   $iso = Join-Path $IsoDir "scenario-$Name.iso"; New-IsoFromFolder $tmp $iso 'BFSCEN'; Remove-Item $tmp -Recurse -Force
   "scenario CD: $iso"; "tools CD:    $(Get-ToolsIso)"; "answer key:  coach-keys\$Name.key.html"; "coach debug passphrase: $pass"
 }

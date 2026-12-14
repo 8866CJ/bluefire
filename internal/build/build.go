@@ -233,10 +233,62 @@ func applyBase(res *scenario.Resolved, h host.Host, st map[string]string, o *Opt
 			}
 		}
 	}
+	if h.OS() == "windows" {
+		chromeDefault(h, st, o)
+	}
 	return nil
 }
 
+// Every Windows practice image gets Google Chrome as its web browser, like the
+// CyberPatriot images: installed from msi_cache when missing, and made the
+// default for every account (the policy applies at each logon; the DISM import
+// covers profiles created later).
+const (
+	defAssocXML = `C:\Windows\DefaultAssociations.xml`
+	defAssocKey = `HKLM\SOFTWARE\Policies\Microsoft\Windows\System`
+)
+
+var chromeAssoc = []string{".htm", ".html", ".shtml", ".xht", ".xhtml", "http", "https"}
+
+func chromeDefault(h host.Host, st map[string]string, o *Options) {
+	if ok, _, _ := h.Package("Google Chrome"); !ok {
+		if err := h.PkgInstall("Google Chrome"); err != nil {
+			logf(o, "   Google Chrome not installed (%v): this image keeps Edge as its browser", err)
+			return
+		}
+		st["chrome_installed"] = "1"
+	}
+	x := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<DefaultAssociations>\r\n"
+	for _, a := range chromeAssoc {
+		x += `  <Association Identifier="` + a + `" ProgId="ChromeHTML" ApplicationName="Google Chrome" />` + "\r\n"
+	}
+	x += "</DefaultAssociations>\r\n"
+	if err := h.WriteFile(defAssocXML, []byte(x), 0o644); err != nil {
+		logf(o, "   could not write %s: %v", defAssocXML, err)
+		return
+	}
+	if v, ok, _ := h.RegGet(defAssocKey, "DefaultAssociationsConfiguration"); ok {
+		st["assoc_was"] = v
+	}
+	h.RegSet(defAssocKey, "DefaultAssociationsConfiguration", "REG_SZ", defAssocXML)
+	h.Run("dism.exe", "/online", "/Import-DefaultAppAssociations:"+defAssocXML)
+	st["chrome_default"] = "1"
+	logf(o, "   Google Chrome is the default browser")
+}
+
 func revertBase(h host.Host, st map[string]string) {
+	if st["chrome_default"] != "" {
+		if v := st["assoc_was"]; v != "" {
+			h.RegSet(defAssocKey, "DefaultAssociationsConfiguration", "REG_SZ", v)
+		} else {
+			h.RegDel(defAssocKey, "DefaultAssociationsConfiguration")
+		}
+		h.Run("dism.exe", "/online", "/Remove-DefaultAppAssociations")
+		h.Remove(defAssocXML)
+	}
+	if st["chrome_installed"] != "" {
+		h.PkgRemove("Google Chrome")
+	}
 	for _, u := range strings.Split(st["created_users"], ",") {
 		if u != "" {
 			if _, ok := host.FindUser(h, u); ok {
