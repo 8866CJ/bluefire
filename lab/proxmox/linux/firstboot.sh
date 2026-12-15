@@ -44,4 +44,5 @@ systemctl disable bf-firstboot.service
 rm -f /etc/systemd/system/bf-firstboot.service
 rm -rf /root/bf-setup
 echo BF-FIRSTBOOT-DONE
-systemctl poweroff
+# --no-block: queued after this unit ends; -i: a logind inhibitor (desktop starting up) must not veto it.
+systemctl -i --no-block poweroff || poweroff -f
