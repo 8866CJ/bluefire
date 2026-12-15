@@ -275,7 +275,7 @@ function Complete-PvePracticeVm([string]$Name, [int]$TimeoutMinutes = 90) {
   # Drive the build (bf-launch: run 1 renames + reboots, run 2 builds) and accept it only when the guest shows a real
   # build: bf-launch gone (run.ps1 deletes it on success), C:\Bluefire, README.html and the Forensics Question files.
   # A power-off or a quiet VM is not proof (a VMware build once powered off after 6 min with nothing built).
-  $v = Get-PveVm $Name; $id = $v.vmid; $t0 = Get-Date; $end = $t0.AddMinutes($TimeoutMinutes); $kick = [datetime]::MinValue
+  $v = Get-PveVm $Name; $id = $v.vmid; $t0 = Get-Date; $end = $t0.AddMinutes($TimeoutMinutes); $kick = [datetime]::MinValue; $gone = 0
   $wantFq = $v.scenario -and ((Get-Content "$RepoDir\scenarios\$($v.scenario).yaml" -Raw) -match 'type:\s*forensics\.')
   while ($true) {
     if ((Get-Date) -gt $end) { $v.status = 'timeout'; Save-PveVm $v; return "$Name : no finished build after $TimeoutMinutes min (Watch-PveVm $Name)" }
@@ -283,9 +283,12 @@ function Complete-PvePracticeVm([string]$Name, [int]$TimeoutMinutes = 90) {
     if ($p.failed) { $v.status = 'failed'; $v.error = $p.failed; Save-PveVm $v; return "$Name FAILED: $($p.failed)  (VM left running; Watch-PveVm $Name)" }
     if ($p -and -not $p.launch) {
       if ($p.bluefire -and $p.readme -and (-not $wantFq -or $p.fq)) { break }
+      # A probe during the rename/promotion reboot can miss the task while the Task Scheduler stops: only 3 in a row count.
+      if (++$gone -lt 3) { Start-Sleep 30; continue }
       $v.status = 'failed'; $v.error = "bf-launch is gone but the build is incomplete: $($p | ConvertTo-Json -Compress)"; Save-PveVm $v
       return "$Name FAILED: $($v.error)"
     }
+    if ($p) { $gone = 0 }
     # The startup trigger usually fires by itself; nudge it when nothing runs (as the VMware lab does).
     if ($p -and -not $p.running -and -not $p.building -and ((Get-Date) - $kick).TotalMinutes -gt 4) {
       $kick = Get-Date; try { Invoke-PveGuest $id 'schtasks.exe /run /tn bf-launch | Out-Null' 30 | Out-Null } catch { }
