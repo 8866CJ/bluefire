@@ -39,7 +39,7 @@ $rep = try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/repor
 '@
 
 # The same fields from a Linux guest (bash + python3, both on every Ubuntu/Mint/Debian desktop): build log, round step
-# (/var/tmp/bf-loop), cp-linux-hardening's log, live score.
+# (/run/bf-loop), cp-linux-hardening's log, live score.
 $GuestProbeL = @'
 python3 - <<'PY'
 import glob, json, os, re, urllib.request
@@ -47,7 +47,7 @@ def lines(p):
     try: return [l.rstrip('\n') for l in open(p, errors='replace')]
     except OSError: return []
 build = [l for l in lines('/var/log/bf-build.log') if l.strip()]
-L = '/var/tmp/bf-loop'
+L = '/run/bf-loop'
 step = next((t for t in ('run', 'audit', 'forensics') if os.path.exists(f'{L}/{t}.out') and not os.path.exists(f'{L}/{t}.done')), '')
 logs = sorted(glob.glob('/root/cp-log-*.txt'), key=os.path.getmtime)
 cp = [l for l in lines(logs[-1])] if logs else []

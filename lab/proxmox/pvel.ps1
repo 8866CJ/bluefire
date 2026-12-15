@@ -297,8 +297,8 @@ function Remove-PveLinuxVolumes([string[]]$Volumes) {
 # ---------- a round (cp-linux-hardening, the way a competitor runs it: as the student, through sudo) ----------
 function Start-PveLinuxStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   # Run $Script as the student in a detached systemd unit (bf-loop-<tag>), with `sudo -A` answered by a one-time askpass
-  # helper (the student's own password, as a competitor would type it). Output in /var/tmp/bf-loop/<tag>.out, then .done.
-  $d = '/var/tmp/bf-loop'; $pw = Get-PveStudentPassword
+  # helper (the student's own password, as a competitor would type it). Output in /run/bf-loop/<tag>.out, then .done.
+  $d = '/run/bf-loop'; $pw = Get-PveStudentPassword
   Invoke-PveGuestSh $Id "install -d -m 0700 -o $TplUser -g $TplUser $d; rm -f $d/$Tag.*" 60 | Out-Null
   Write-PveGuestFile $Id "$d/$Tag.ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
   Write-PveGuestFile $Id "$d/$Tag.sh" @"
@@ -316,7 +316,7 @@ echo done >$d/$Tag.done
 }
 
 function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
-  $d = '/var/tmp/bf-loop'; $end = (Get-Date).AddMinutes($Minutes); $gone = 0
+  $d = '/run/bf-loop'; $end = (Get-Date).AddMinutes($Minutes); $gone = 0
   while ($true) {
     $s = $(try { Invoke-PveGuestSh $Id "if [ -e $d/$Tag.done ]; then echo True; elif systemctl is-active -q bf-loop-$Tag; then echo False; else echo gone; fi" 60 } catch { 'busy' })
     if ($s -eq 'True') { break }

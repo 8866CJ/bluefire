@@ -22,4 +22,7 @@ autoinstall:
     - cp -r /cdrom/bf /target/root/bf-setup
     - cp /target/root/bf-setup/bf-firstboot.service /target/etc/systemd/system/
     - curtin in-target --target=/target -- systemctl enable bf-firstboot.service
+    # The 24.04 desktop installer ignores `shutdown: reboot` and waits on its last screen: reboot from here once
+    # it has finished (late-commands are its last step; a clean reboot unmounts /target first).
+    - setsid sh -c 'sleep 90; systemctl reboot' >/dev/null 2>&1 < /dev/null &
   shutdown: reboot
