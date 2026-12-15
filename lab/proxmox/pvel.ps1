@@ -119,7 +119,7 @@ printf '{"user":"%s","sudo":%s,"launch":%s,"agent":"%s","practice":%s,"firstboot
   "$u" "$(echo " $g " | grep -q ' sudo ' && echo true || echo false)" \
   "$(systemctl is-enabled bf-launch.service >/dev/null 2>&1 && test -x /usr/local/sbin/bf-launch && echo true || echo false)" \
   "$(systemctl is-active qemu-guest-agent)" "$(test -e /etc/bluefire-practice-vm && echo true || echo false)" \
-  "$(tail -n1 /var/log/bf-firstboot.log 2>/dev/null | tr -d '"\\')" "$(. /etc/os-release; echo "$ID $VERSION_ID")" \
+  "$(grep -ao 'BF-FIRSTBOOT-DONE\|BF-FIRSTBOOT-FAILED.*' /var/log/bf-firstboot.log 2>/dev/null | grep -v '^+' | tail -n1 | tr -d '"\\')" "$(. /etc/os-release; echo "$ID $VERSION_ID")" \
   "$(basename "$(cat /etc/X11/default-display-manager 2>/dev/null)")" \
   "$(grep -rqs '^autologin-user=student\|^AutomaticLogin=student' /etc/lightdm /etc/gdm3 && echo true || echo false)" \
   "$(awk -F: '$3>=1000 && $3<60000 && $1!="student"{printf "%s ",$1}' /etc/passwd)"
@@ -129,10 +129,11 @@ function Complete-PveLinuxTemplate([ValidateScript({ $LinuxOs.Contains($_) })][s
   # Wait for the install + first boot to power the VM off, boot it once to check it through the guest agent, then make
   # it generic (fresh machine-id per clone: DHCP leases key on it), drop the install CD, convert it to the template.
   $c = Get-PveCfg; $id = $c.newTemplates[$Os]; if (-not $id) { throw "no tplL-$Os being installed (New-PveLinuxTemplate $Os)" }
-  if (-not (Wait-PveStopped $id $WaitMinutes)) { throw "tplL-$Os (VM $id) still running after $WaitMinutes min: look at its console" }
-  $inst = ((Invoke-Pve GET "$(Get-PveNodePath)/qemu/$id/config").ide2 -split ',')[0]
+  # Re-run after a stop part-way: a guest that already reports the first boot done needs no more waiting.
+  $ready = (Get-PveStatus $id) -eq 'running' -and (Test-PveAgent $id) -and $(try { (Invoke-PveGuestSh $id $TemplateProbeL 60 | ConvertFrom-Json).firstboot -eq 'BF-FIRSTBOOT-DONE' } catch { $false })
+  if (-not $ready -and -not (Wait-PveStopped $id $WaitMinutes)) { throw "tplL-$Os (VM $id) still running after $WaitMinutes min: look at its console" }
   Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ ide2 = 'none,media=cdrom'; boot = 'order=scsi0' } | Out-Null
-  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
+  if (-not $ready) { Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start") }
   for ($boot = 1; ; $boot++) {
     # An installer that powered off instead of rebooting leaves the first-boot setup for this boot: it powers off again.
     if (-not (Wait-PveAgent $id 30)) { throw "tplL-$Os (VM $id): no guest agent: first-boot setup failed? (console, /var/log/bf-firstboot.log)" }
@@ -151,11 +152,13 @@ function Complete-PveLinuxTemplate([ValidateScript({ $LinuxOs.Contains($_) })][s
 rm -f /var/log/bf-firstboot.log /root/.bash_history /home/student/.bash_history
 truncate -s0 /etc/machine-id; rm -f /var/lib/dbus/machine-id; ln -s /etc/machine-id /var/lib/dbus/machine-id
 journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1
-(sleep 2; systemctl poweroff) >/dev/null 2>&1 &
+(sleep 2; systemctl -i --no-block poweroff) >/dev/null 2>&1 &
 '@ 60 | Out-Null
   if (-not (Wait-PveStopped $id 5)) { Stop-PveVm $id }
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/template")
-  if ($inst -match 'bfl-tplinst') { Remove-PveVolume $inst }
+  # By name, not from ide2: a re-run after a stop part-way finds the CD already detached.
+  $instVol = "$($c.isoStorage):iso/bfl-tplinst-$Os.iso"
+  if (Invoke-Pve GET "$(Get-PveNodePath)/storage/$($c.isoStorage)/content?content=iso" | Where-Object volid -eq $instVol) { Remove-PveLinuxVolumes $instVol }
   $f = Join-Path $PveDir 'pve.json'; $j = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable
   $j.templates[$Os] = $id; $j.newTemplates.Remove($Os); $j | ConvertTo-Json | Set-Content $f; $script:PveCfg = $null
   "tplL-$Os (VM $id, $($p.os), $($p.dm)) is now the $Os template (pve.json)"
@@ -296,7 +299,7 @@ function Start-PveLinuxStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   # Run $Script as the student in a detached systemd unit (bf-loop-<tag>), with `sudo -A` answered by a one-time askpass
   # helper (the student's own password, as a competitor would type it). Output in /var/tmp/bf-loop/<tag>.out, then .done.
   $d = '/var/tmp/bf-loop'; $pw = Get-PveStudentPassword
-  Invoke-PveGuestSh $Id "install -d -m 0755 $d; rm -f $d/$Tag.*" 60 | Out-Null
+  Invoke-PveGuestSh $Id "install -d -m 0700 -o $TplUser -g $TplUser $d; rm -f $d/$Tag.*" 60 | Out-Null
   Write-PveGuestFile $Id "$d/$Tag.ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
   Write-PveGuestFile $Id "$d/$Tag.sh" @"
 #!/bin/bash
