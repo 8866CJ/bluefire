@@ -9,8 +9,8 @@ import (
 )
 
 type Distro struct {
-	ID      string // ubuntu, linuxmint, debian, windows
-	Version string // "22.04", "21.3", "12", "10.0.19045"
+	ID      string // ubuntu, linuxmint, debian, windows, freebsd
+	Version string // "22.04", "21.3", "12", "10.0.19045", "15.0"
 	Server  bool   // Windows Server
 }
 
@@ -73,7 +73,7 @@ var ErrNotExist = errors.New("does not exist")
 var ErrUnsupported = errors.New("not supported on this platform")
 
 type Host interface {
-	OS() string // "linux" or "windows"
+	OS() string // "linux", "windows" or "freebsd"
 	Distro() Distro
 
 	ReadFile(path string) ([]byte, error)
@@ -151,7 +151,10 @@ func eqName(h Host, a, b string) bool {
 	return a == b
 }
 
-// InGroup reports membership, including (on Linux) primary-group membership.
+// Unix reports whether h is a Unix-like machine (Linux or FreeBSD).
+func Unix(h Host) bool { return h.OS() != "windows" }
+
+// InGroup reports membership, including (on Unix) primary-group membership.
 func InGroup(h Host, group, user string) bool {
 	g, ok := FindGroup(h, group)
 	if !ok {
@@ -162,7 +165,7 @@ func InGroup(h Host, group, user string) bool {
 			return true
 		}
 	}
-	if u, ok := FindUser(h, user); ok && h.OS() == "linux" && u.GID == g.GID {
+	if u, ok := FindUser(h, user); ok && Unix(h) && u.GID == g.GID {
 		return true
 	}
 	return false
@@ -170,8 +173,11 @@ func InGroup(h Host, group, user string) bool {
 
 // AdminGroups are the groups that confer administrator rights.
 func AdminGroups(h Host) []string {
-	if h.OS() == "windows" {
+	switch h.OS() {
+	case "windows":
 		return []string{"Administrators"}
+	case "freebsd":
+		return []string{"wheel"} // su, and the %wheel rule in sudoers / doas.conf
 	}
 	return []string{"sudo", "admin", "wheel"}
 }
