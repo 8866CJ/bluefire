@@ -84,7 +84,11 @@ func (f *Fake) WriteFile(p string, data []byte, mode uint32) error {
 	return nil
 }
 
-func (f *Fake) Remove(p string) error { delete(f.files, f.key(p)); return nil }
+func (f *Fake) Remove(p string) error {
+	delete(f.files, f.key(p))
+	delete(f.policy, "flags\x00"+strings.ToLower(p)) // file flags go with the file
+	return nil
+}
 
 func (f *Fake) RemoveAll(p string) error {
 	k := f.key(p)
@@ -267,7 +271,7 @@ func (f *Fake) UserDel(name string) error {
 	for gi := range f.groups {
 		f.groups[gi].Members = without(f.groups[gi].Members, name)
 	}
-	if f.os == "linux" {
+	if f.os != "windows" {
 		if gi := f.gidx(name); gi >= 0 && len(f.groups[gi].Members) == 0 {
 			f.groups = append(f.groups[:gi], f.groups[gi+1:]...)
 		}
@@ -378,14 +382,20 @@ func (f *Fake) skey(n string) string {
 	return n
 }
 
-// unitSync makes unit files written under /etc/systemd/system behave like
-// services, the way systemd picks them up after daemon-reload.
+// unitSync makes unit files written under /etc/systemd/system (FreeBSD:
+// rc.d scripts under /usr/local/etc/rc.d) behave like services, the way
+// systemd picks them up after daemon-reload.
 func (f *Fake) unitSync(name string) {
-	if f.os != "linux" || !strings.Contains(name, ".") {
+	dir := "/etc/systemd/system/"
+	switch {
+	case f.os == "linux" && strings.Contains(name, "."):
+	case f.os == "freebsd" && name != "" && !strings.ContainsAny(name, "./"):
+		dir = "/usr/local/etc/rc.d/"
+	default:
 		return
 	}
 	_, known := f.svcs[name]
-	has := Exists(f, "/etc/systemd/system/"+name)
+	has := Exists(f, dir+name)
 	switch {
 	case has && !known:
 		f.svcs[name] = &Service{Exists: true, Startup: Disabled}
@@ -514,19 +524,61 @@ func (f *Fake) PkgRemove(names ...string) error {
 
 func (f *Fake) PolicyGet(domain, key string) (string, error) {
 	v, ok := f.policy[domain+"\x00"+strings.ToLower(key)]
-	if !ok {
+	switch {
+	case !ok && domain == "kld":
+		return "0", nil
+	case !ok && domain == "flags" && Exists(f, key):
+		return "", nil
+	case !ok:
 		return "", fmt.Errorf("%s %s: %w", domain, key, ErrNotExist)
 	}
 	return v, nil
 }
 
 func (f *Fake) PolicySet(domain, key, value string) error {
+	switch domain {
+	case "kld": // "0" = not loaded, the state of every module the fake has not heard of
+		if value == "0" {
+			value = ""
+		}
+	case "flags": // chflags semantics: "schg,uarch" adds flags, "noschg" clears one
+		value = fakeChflags(f.policy[domain+"\x00"+strings.ToLower(key)], value)
+	}
+	if value == "" && (domain == "kld" || domain == "flags") {
+		delete(f.policy, domain+"\x00"+strings.ToLower(key))
+		return nil
+	}
 	if value == "" && (strings.HasPrefix(domain, "dconf:") || domain == "wmi" || domain == "share" || domain == "acl" || domain == "task" || domain == "listen") {
 		delete(f.policy, domain+"\x00"+strings.ToLower(key))
 		return nil
 	}
 	f.policy[domain+"\x00"+strings.ToLower(key)] = value
 	return nil
+}
+
+func fakeChflags(cur, change string) string {
+	set := map[string]bool{}
+	for _, x := range strings.Split(cur, ",") {
+		if x != "" {
+			set[x] = true
+		}
+	}
+	for _, x := range strings.Split(change, ",") {
+		x = strings.TrimSpace(x)
+		switch {
+		case x == "":
+		case strings.HasPrefix(x, "no") && x != "nodump":
+			delete(set, strings.TrimPrefix(x, "no"))
+		default:
+			set[x] = true
+		}
+	}
+	var out []string
+	for x := range set {
+		out = append(out, x)
+	}
+	sort.Strings(out)
+	return strings.Join(out, ",")
 }
 
 func rkey(key, name string) string { return strings.ToLower(key) + "\x00" + strings.ToLower(name) }
