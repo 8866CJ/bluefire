@@ -1,0 +1,11 @@
+[Unit]
+Description=Bluefire build launcher (runs the tools CD when one is attached)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/bf-launch
+
+[Install]
+WantedBy=multi-user.target

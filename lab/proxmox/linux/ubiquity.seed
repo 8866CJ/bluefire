@@ -1,0 +1,32 @@
+# Ubiquity preseed (Ubuntu 22.04 desktop, Linux Mint 21.3 / 22.x), appended to the ISO's own seed.
+# Boot line: automatic-ubiquity noprompt file=/cdrom/preseed/bf.seed. {{HOST}}/{{HASH}} filled in by New-PveLinuxTemplate.
+d-i debian-installer/locale string en_US.UTF-8
+d-i localechooser/supported-locales multiselect en_US.UTF-8
+d-i keyboard-configuration/xkb-keymap select us
+d-i keyboard-configuration/layoutcode string us
+d-i console-setup/ask_detect boolean false
+d-i time/zone string America/Chicago
+d-i clock-setup/utc boolean true
+d-i netcfg/get_hostname string {{HOST}}
+d-i netcfg/get_domain string
+d-i partman-auto/disk string /dev/sda
+d-i partman-auto/method string regular
+d-i partman-auto/choose_recipe select atomic
+d-i partman-lvm/device_remove_lvm boolean true
+d-i partman-md/device_remove_md boolean true
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+d-i partman-efi/non_efi_system boolean true
+d-i passwd/user-fullname string Student
+d-i passwd/username string student
+d-i passwd/user-password-crypted password {{HASH}}
+d-i user-setup/allow-password-weak boolean true
+d-i user-setup/encrypt-home boolean false
+d-i passwd/auto-login boolean true
+ubiquity ubiquity/use_nonfree boolean false
+ubiquity ubiquity/download_updates boolean false
+ubiquity ubiquity/minimal_install boolean false
+ubiquity ubiquity/reboot boolean true
+ubiquity ubiquity/success_command string cp -r /cdrom/bf /target/root/bf-setup; cp /cdrom/bf/bf-firstboot.service /target/etc/systemd/system/; ln -sf /etc/systemd/system/bf-firstboot.service /target/etc/systemd/system/multi-user.target.wants/bf-firstboot.service
