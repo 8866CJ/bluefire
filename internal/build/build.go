@@ -317,6 +317,35 @@ func writeReadme(res *scenario.Resolved, h host.Host) error {
 
 const unitPath = "/etc/systemd/system/bluefire-engine.service"
 
+// rcPath is the engine's rc.d script on FreeBSD; daemon(8) restarts the engine if it exits.
+const rcPath = "/usr/local/etc/rc.d/bluefire_engine"
+
+func rcScript(p engine.Paths) string {
+	return `#!/bin/sh
+#
+# PROVIDE: bluefire_engine
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# Bluefire scoring engine (practice image). Stopping it is recorded.
+
+. /etc/rc.subr
+
+name="bluefire_engine"
+rcvar="bluefire_engine_enable"
+
+load_rc_config $name
+: ${bluefire_engine_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -R 3 -P ${pidfile} -t ${name} ` + p.Engine + ` run"
+
+run_rc_command "$1"
+`
+}
+
 func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bundle, res *scenario.Resolved, start bool) error {
 	if err := h.WriteFile(p.Engine, bin, 0o755); err != nil {
 		return err
@@ -362,6 +391,25 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 		if start {
 			if out, code, err := h.Run("sc.exe", "start", "BluefireEngine"); err != nil || code != 0 {
 				return fmt.Errorf("the scoring service was installed but did not start: %v %s", err, strings.TrimSpace(out))
+			}
+		}
+		return nil
+	}
+	if h.OS() == "freebsd" {
+		if err := h.WriteFile(rcPath, []byte(rcScript(p)), 0o555); err != nil {
+			return err
+		}
+		link := d + "/ScoreReport.desktop"
+		h.WriteFile(link, []byte("[Desktop Entry]\nType=Link\nName=Bluefire Score Report\nIcon=text-html\nURL=file://"+p.Report+"\n"), 0o755)
+		h.Chown(link, you, you)
+		// Enabled for the next boot but not started (see the systemd case below).
+		var active *bool
+		if start {
+			active = host.Bool(true)
+		}
+		if err := h.ServiceSet("bluefire_engine", host.Auto, active); err != nil {
+			if _, code, err2 := h.Run("sysrc", "bluefire_engine_enable=YES"); err2 != nil || code != 0 {
+				return fmt.Errorf("enabling the engine's rc.d service: %w", err)
 			}
 		}
 		return nil
@@ -431,6 +479,28 @@ func cleanup(h host.Host, o *Options) {
 			}
 		}
 	}
+	if h.OS() == "freebsd" {
+		for _, u := range us {
+			if u.Home != "" && u.Home != "/" && host.Exists(h, u.Home) {
+				h.Remove(u.Home + "/.sh_history") // sh(1) and csh(1) keep their own histories
+				h.Remove(u.Home + "/.history")
+			}
+		}
+		for _, l := range []string{"/var/log/messages", "/var/log/security", "/var/log/auth.log", "/var/log/cron", "/var/log/maillog", "/var/log/utx.log", "/var/log/utx.lastlogin", "/var/log/userlog"} {
+			if fi, err := h.Stat(l); err == nil && !fi.IsDir {
+				h.WriteFile(l, nil, fi.Mode)
+			}
+		}
+		if names, err := h.List("/var/log"); err == nil {
+			for _, n := range names {
+				if strings.HasSuffix(n, ".bz2") || strings.HasSuffix(n, ".xz") || strings.HasSuffix(n, ".zst") {
+					h.Remove("/var/log/" + n)
+				}
+			}
+		}
+		h.Run("pkg", "clean", "-y", "-a")
+		return
+	}
 	h.Run("journalctl", "--rotate")
 	h.Run("journalctl", "--vacuum-time=1s")
 	h.Run("apt-get", "clean")
@@ -468,6 +538,10 @@ func Revert(h host.Host, p engine.Paths, b *seal.Bundle, log io.Writer) []error 
 		h.Run("sc.exe", "stop", "BluefireEngine")
 		h.Run("sc.exe", "delete", "BluefireEngine")
 		h.RegDel(startGateRunKey, "BluefireStart")
+	} else if h.OS() == "freebsd" {
+		h.ServiceSet("bluefire_engine", host.Disabled, host.Bool(false))
+		h.Run("sysrc", "-x", "bluefire_engine_enable")
+		h.Remove(rcPath)
 	} else {
 		h.ServiceSet("bluefire-engine.service", host.Disabled, host.Bool(false))
 		h.Remove(unitPath)

@@ -57,6 +57,8 @@ func builtImage(t *testing.T, name string, seed int64) (*scenario.Resolved, *hos
 				h.AddService(sv, host.Auto, true)
 			}
 		}
+	} else if res.Facts.OS == "freebsd" {
+		h = host.NewFakeFreeBSD()
 	} else {
 		h = host.NewFakeLinux(res.Scenario.Target.OS, "22.04")
 	}

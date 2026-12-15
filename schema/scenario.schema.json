@@ -4180,6 +4180,8 @@
         "firewalld",
         "iptables",
         "windows",
+        "pf",
+        "ipfw",
         "none"
       ],
       "type": "string"
@@ -4233,6 +4235,10 @@
         },
         "msi_cache": {
           "description": "Directory of .msi/.exe installers for Windows targets.",
+          "type": "string"
+        },
+        "pkg_cache": {
+          "description": "Directory of .pkg files for FreeBSD targets; when set, pkg installs only from a local repository made of them.",
           "type": "string"
         }
       },
@@ -4339,7 +4345,8 @@
             "mint",
             "debian",
             "windows",
-            "windows-server"
+            "windows-server",
+            "freebsd"
           ],
           "type": "string"
         },

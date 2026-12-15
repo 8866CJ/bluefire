@@ -306,8 +306,11 @@ func cmdBuild(args []string) int {
 	}
 	h := host.Local()
 	cache := res.Scenario.Packages.DebCache
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		cache = res.Scenario.Packages.MSICache
+	case "freebsd":
+		cache = res.Scenario.Packages.PkgCache
 	}
 	if cache != "" {
 		if !filepath.IsAbs(cache) {
@@ -328,6 +331,9 @@ func cmdBuild(args []string) int {
 		}
 		if cache != "" {
 			o.Cleanup = append(o.Cleanup, filepath.Join(cache, "Packages"), filepath.Join(cache, "bluefire-offline.list"))
+			for _, n := range []string{"meta", "meta.conf", "packagesite.pkg", "packagesite.txz", "data.pkg", "filesite.pkg", "bluefire-repos/bluefire-offline.conf", "bluefire-repos"} {
+				o.Cleanup = append(o.Cleanup, filepath.Join(cache, n)) // pkg repo's catalogue (FreeBSD)
+			}
 		}
 	}
 	if *out != "" {
