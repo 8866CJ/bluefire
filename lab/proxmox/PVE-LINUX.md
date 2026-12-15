@@ -24,6 +24,9 @@ powers off. `Complete-PveLinuxTemplate` boots it once, checks it through the age
 no other accounts, no `/etc/bluefire-practice-vm`), empties `/etc/machine-id` (clones would share DHCP leases otherwise)
 and converts it. VM: `tplL-<os>`, l26, q35 + OVMF, 4 cores / 6 GB, 25 GB qcow2 on colby-storage, e1000e on vmbr0 tag 50.
 Student password: `lab/practice-vms.json` (not in git), the same one as the Windows templates.
+An install that stops on a screen has no guest agent yet: `python3 -I lab/proxmox/pve-screen.py <vmid> shot.png` saves
+the console as PNG (VNC websocket with the token's VM.Console right; standard library + `cryptography`). The Ubuntu
+24.04 desktop installer ignores `shutdown: reboot`, so a late-command reboots it 90 s after the install.
 
 ## Build
 
