@@ -72,7 +72,7 @@ func Schema() S {
 		"bluefire":   S{"type": "integer", "const": 1, "description": "Scenario format version."},
 		"id":         S{"type": "string", "pattern": idPattern},
 		"name":       S{"type": "string", "minLength": 1},
-		"target":     obj(S{"os": enum("ubuntu", "mint", "debian", "windows", "windows-server"), "versions": strs()}, "os"),
+		"target":     obj(S{"os": enum("ubuntu", "mint", "debian", "windows", "windows-server", "freebsd"), "versions": strs()}, "os"),
 		"difficulty": enum("easy", "medium", "hard"),
 		"seed":       S{"type": "integer", "description": "Default seed; `--seed` overrides it."},
 		"story": obj(S{
@@ -86,7 +86,7 @@ func Schema() S {
 		}),
 		"services":       obj(S{"critical": strs()}),
 		"software":       obj(S{"required": strs(), "authorized_tools": strs()}),
-		"firewall":       enum("ufw", "nftables", "firewalld", "iptables", "windows", "none"),
+		"firewall":       enum("ufw", "nftables", "firewalld", "iptables", "windows", "pf", "ipfw", "none"),
 		"routes_traffic": S{"type": "boolean", "description": "True if the README says this machine forwards packets."},
 		"business_dirs":  merge(strs(), S{"description": "Directories whose files (including media) are business data and must be kept."}),
 		"domain":         S{"type": "string", "pattern": `^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`, "description": "Windows Server only: promote the machine to the first domain controller of this Active Directory domain (e.g. aldermoor.internal) before the build. services.critical must then list ad and dns."},
@@ -94,6 +94,7 @@ func Schema() S {
 		"packages": obj(S{
 			"deb_cache": S{"type": "string", "description": "Directory of .deb files; when set, nothing is downloaded."},
 			"msi_cache": S{"type": "string", "description": "Directory of .msi/.exe installers for Windows targets."},
+			"pkg_cache": S{"type": "string", "description": "Directory of .pkg files for FreeBSD targets; when set, pkg installs only from a local repository made of them."},
 		}),
 		"engine": obj(S{
 			"interval":      S{"type": "integer", "minimum": 5, "maximum": 3600, "description": "Seconds between scoring passes."},
