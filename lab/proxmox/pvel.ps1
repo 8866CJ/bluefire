@@ -10,6 +10,35 @@ $LinDir   = Join-Path $PSScriptRoot 'linux'
 $OsIsoDir = if ($env:BFL_ISODIR) { $env:BFL_ISODIR } else { Join-Path $HOME 'bfl-iso' }   # verified vendor ISOs (fetched once)
 $CpTarUrl = 'https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/main.tar.gz'
 $CpDirL   = 'cp-linux-hardening-main'
+# Rounds normally download cp-linux-hardening main. To test fixes that are not merged yet, set cpBranch in pve.json
+# (or $env:BFL_CPBRANCH) to a branch of the local checkout ($env:BFL_CPREPO, default ~/cp-linux-hardening): it is
+# copied into the VM through the guest agent instead, and its commit is what results.ndjson records.
+$CpRepo = if ($env:BFL_CPREPO) { $env:BFL_CPREPO } else { Join-Path $HOME 'cp-linux-hardening' }
+# Hand-made scenarios hold their answers, so they live outside the public scenarios/ folder (git-excluded).
+$ScenarioDirsL = @((Join-Path $RepoDir 'scenarios'), (Join-Path $RepoDir 'lab/scenarios-hand'))
+function Get-PveScenarioFile([string]$Scenario) {
+  foreach ($d in $ScenarioDirsL) { $f = Join-Path $d "$Scenario.yaml"; if (Test-Path $f) { return $f } }
+  throw "no scenario $Scenario in $($ScenarioDirsL -join ', ')"
+}
+function Get-PveCpBranch { if ($env:BFL_CPBRANCH) { $env:BFL_CPBRANCH } else { (Get-PveConfig).cpBranch } }
+function Send-PveLinuxToolkit([int]$Id) { # -> short commit of the copied branch, or $null when rounds use GitHub main
+  $br = Get-PveCpBranch
+  if (-not $br) { return $null }
+  $commit = (git -C $CpRepo rev-parse --short=7 $br).Trim()
+  if ($LASTEXITCODE) { throw "cpBranch '$br' is not a branch of $CpRepo" }
+  $tmp = [IO.Path]::GetTempFileName()
+  try {
+    bash -c "git -C '$CpRepo' archive --prefix=$CpDirL/ '$br' | gzip -9 > '$tmp'"
+    $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($tmp))
+  } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+  Invoke-PveGuestSh $Id "rm -f /home/$TplUser/.cptk.b64.*" 30 | Out-Null
+  $n = 0
+  for ($i = 0; $i -lt $b64.Length; $i += 40000) {   # the file-write API takes about 60 KB per call
+    Write-PveGuestFile $Id ("/home/$TplUser/.cptk.b64.{0:d3}" -f $n) $b64.Substring($i, [Math]::Min(40000, $b64.Length - $i)); $n++
+  }
+  Invoke-PveGuestSh $Id "chmod 644 /home/$TplUser/.cptk.b64.*" 30 | Out-Null
+  "$br@$commit"
+}
 $LinuxOs  = [ordered]@{
   # os key = template key in pve.json; iso = vendor file in $OsIsoDir (also on colby-storage as bfl-os-<iso>)
   ubuntu2404 = @{ iso = 'ubuntu-24.04.5.1-desktop-amd64.iso'; method = 'autoinstall'; target = 'ubuntu', '24.04' }
@@ -37,7 +66,7 @@ function Invoke-PveGuestSh([int]$Id, [string]$Script, [int]$TimeoutSec = 300) {
 # ---------- templates: unattended desktop installs from the vendor ISOs ----------
 function Get-PveLinuxOs([string]$Scenario) {
   # Template key for a scenario, from its target: {os: ubuntu, versions: ["24.04"]}.
-  $y = Get-Content (Join-Path $RepoDir "scenarios/$Scenario.yaml") -Raw
+  $y = Get-Content (Get-PveScenarioFile $Scenario) -Raw
   if ($y -notmatch '(?m)^target:\s*\{\s*os:\s*(\w+)\s*,\s*versions:\s*\[\s*"?([\d.]+)') { throw "$Scenario has no Linux target" }
   $os = $Matches[1]; $ver = $Matches[2]
   foreach ($k in $LinuxOs.Keys) { $t = $LinuxOs[$k].target; if ($t[0] -eq $os -and ($ver -eq $t[1] -or $ver.StartsWith("$($t[1])."))) { return $k } }
@@ -189,7 +218,7 @@ function Get-PveLinuxToolsIso {
 function New-PveLinuxScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
   # bfl-scen-<name>.iso (label BFSCEN): scenario with you = student, meta.env, pass.txt; answer key to coach-keys/.
   # It holds the answers: deleted from colby-storage once the build is verified. Returns @{ vol; pass }.
-  $yaml = (Get-Content (Join-Path $RepoDir "scenarios/$Scenario.yaml") -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
+  $yaml = (Get-Content (Get-PveScenarioFile $Scenario) -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) "bfl-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   $scn = Join-Path $tmp 'scenario.yaml'; Set-Content $scn $yaml -NoNewline
   & $BfExe validate $scn | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
@@ -216,7 +245,7 @@ printf '{"host":"%s","launch":%s,"running":%s,"failed":"%s","last":"%s","bluefir
 
 function New-PveLinuxPracticeVm {
   param([Parameter(Mandatory)][string]$Scenario, [int]$Seed = (Get-Random -Minimum 1 -Maximum 99999), [string]$Name, [int]$TimeoutMinutes = 60)
-  if (-not (Test-Path (Join-Path $RepoDir "scenarios/$Scenario.yaml"))) { throw "no scenario $Scenario" }
+  Get-PveScenarioFile $Scenario | Out-Null
   $os = Get-PveLinuxOs $Scenario; $tpl = (Get-PveCfg).templates[$os]; if (-not $tpl) { throw "no $os template yet (New-PveLinuxTemplate $os)" }
   if (-not $Name) { $Name = "bfl-$($Scenario -replace '-(hard|medium|easy)$', '')-s$Seed" }
   if (Test-Path (Join-Path $PveVmDir "$Name.json")) { throw "$Name already exists (Remove-PveVm $Name)" }
@@ -241,7 +270,7 @@ function Complete-PveLinuxPracticeVm([string]$Name, [int]$TimeoutMinutes = 60) {
   # Accept the build only when the guest shows it: bf-launch gone (run.sh removes it on success), /opt/bluefire, the engine
   # running, README.html and the Forensics Question files. Then shut down, drop the CDs, delete the scenario CD, snapshot.
   $v = Get-PveVm $Name; $id = $v.vmid; $t0 = Get-Date; $end = $t0.AddMinutes($TimeoutMinutes); $kick = [datetime]::MinValue
-  $wantFq = (Get-Content (Join-Path $RepoDir "scenarios/$($v.scenario).yaml") -Raw) -match 'type:\s*forensics\.'
+  $wantFq = (Get-Content (Get-PveScenarioFile $v.scenario) -Raw) -match 'type:\s*forensics\.'
   while ($true) {
     if ((Get-Date) -gt $end) { $v.status = 'timeout'; Save-PveVm $v; return "$Name : no finished build after $TimeoutMinutes min (Watch-PveLinuxVm $Name)" }
     $p = try { Invoke-PveGuestSh $id $BuildProbeL 60 | ConvertFrom-Json } catch { $null }   # null: booting
@@ -367,7 +396,9 @@ function Start-PveLinuxRound([string]$Name) {
   Set-PvePhase $Name 'paste 1: download the scripts, forensics report, audit'
   # The Linux counterpart of Forensics-Report.ps1: the read-only forensics helpers' overview sections, one report file.
   $fr = ($ForensicsSectionsL | ForEach-Object { "echo; echo '########## forensics-helpers.sh $_'; sudo -A ./forensics-helpers.sh $_ 2>&1" }) -join '; '
-  Start-PveLinuxStudentJob $id forensics "cd ~ && wget -qO- $CpTarUrl | tar -xz && rm -rf cp-linux && mv $CpDirL cp-linux && cd cp-linux && cp config.conf.example config.conf && { $fr; } > ~/Desktop/Forensics-Report-`$(date +%Y%m%d-%H%M%S).txt"
+  $tk = Send-PveLinuxToolkit $id
+  $get = if ($tk) { Set-Content "$dir/toolkit.txt" $tk; 'cat .cptk.b64.* | base64 -d | tar -xz && rm -f .cptk.b64.*' } else { "wget -qO- $CpTarUrl | tar -xz" }
+  Start-PveLinuxStudentJob $id forensics "cd ~ && $get && rm -rf cp-linux && mv $CpDirL cp-linux && cd cp-linux && cp config.conf.example config.conf && { $fr; } > ~/Desktop/Forensics-Report-`$(date +%Y%m%d-%H%M%S).txt"
   Set-Content "$dir/forensics.out" (Wait-PveLinuxStudentJob $id forensics 20)
   Set-Content "$dir/report.txt" (Invoke-PveGuestSh $id "cat `"`$(ls -t /home/$TplUser/Desktop/Forensics-Report-*.txt | head -n1)`"" 60)
   Start-PveLinuxStudentJob $id audit 'cd ~/cp-linux && sudo -A ./run-all.sh --audit'
@@ -414,7 +445,7 @@ function Complete-PveLinuxRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinut
   Set-Content "$dir/cp-log.txt" $log; Set-Content "$dir/cp-errors.txt" ($errors -join "`n"); Set-Content "$dir/debug.html" $dbg
   $misses = @(Get-PveMisses $dbg)
   $timings = @(Get-PveLinuxTimings $log)
-  $commit = try { (Invoke-RestMethod 'https://api.github.com/repos/IRIT-able/cp-linux-hardening/commits/main' -TimeoutSec 15).sha.Substring(0, 7) } catch { '' }
+  $commit = if (Test-Path "$dir/toolkit.txt") { (Get-Content "$dir/toolkit.txt" -Raw).Trim() } else { try { (Invoke-RestMethod 'https://api.github.com/repos/IRIT-able/cp-linux-hardening/commits/main' -TimeoutSec 15).sha.Substring(0, 7) } catch { '' } }
   $row = [ordered]@{
     ts = (Get-Date).ToString('o'); name = $Name; scenario = $v.scenario; seed = $v.seed; os = $v.os
     score = $rep.points + $rep.penalties; points = $rep.points; penalties = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored
