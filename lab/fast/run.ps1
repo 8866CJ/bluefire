@@ -50,6 +50,8 @@ if ($env:COMPUTERNAME -ne $meta.hostname) {
 }
 
 # Stage 2 (scenarios with domain:): promote to the first domain controller of a new forest, then reboot (this task runs again).
+# After this reboot bf-launch still holds the local student's credential, which a DC no longer has: the Proxmox lab
+# (Complete-PvePracticeVm) re-registers it as <NETBIOS>\student through the guest agent and starts it.
 if ($meta.domain -and (Get-CimInstance Win32_ComputerSystem).DomainRole -lt 4) {
   "promoting $env:COMPUTERNAME to the domain controller of $($meta.domain)"
   Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools | Out-String

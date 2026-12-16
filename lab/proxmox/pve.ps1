@@ -242,7 +242,8 @@ $log = if (Test-Path C:\Windows\Temp\bf-build.log) { Get-Content C:\Windows\Temp
 @{ host = $env:COMPUTERNAME; launch = [bool]$t; running = ($t.State -eq 'Running'); building = (Test-Path C:\bf)
    failed = "$(@($log | Select-String 'BF-FAILED') | Select-Object -Last 1)"; last = "$($log | Where-Object { $_ -and $_ -notmatch '^\*+$' } | Select-Object -Last 1)"   # strings: an empty pipeline would serialize as {} (truthy)
    bluefire = (Test-Path C:\Bluefire); readme = @(Get-ChildItem C:\Users\*\Desktop\README.html -ErrorAction SilentlyContinue).Count
-   fq = @(Get-ChildItem 'C:\Users\*\Desktop\Forensics Question*.txt' -ErrorAction SilentlyContinue).Count } | ConvertTo-Json -Compress
+   fq = @(Get-ChildItem 'C:\Users\*\Desktop\Forensics Question*.txt' -ErrorAction SilentlyContinue).Count
+   role = [int](Get-CimInstance Win32_ComputerSystem).DomainRole } | ConvertTo-Json -Compress
 '@
 
 function New-PvePracticeVm {
@@ -289,6 +290,34 @@ function Complete-PvePracticeVm([string]$Name, [int]$TimeoutMinutes = 90) {
       return "$Name FAILED: $($v.error)"
     }
     if ($p) { $gone = 0 }
+    # domain: scenarios. run.ps1 promoted the server and rebooted; bf-launch still holds the local student's credential,
+    # which a domain controller no longer has (4625, 0xC0000064), so it never starts again. Once per VM, re-register it as
+    # <NETBIOS>\student with the template password. The password goes in a file the script reads and deletes at once:
+    # never on a command line, in the build log or in the transcript.
+    if ($p -and $p.role -ge 4 -and -not $v.dcRelaunch -and -not $p.running -and -not $p.building) {
+      try {
+        Write-PveGuestFile $id 'C:\Windows\Temp\bf-relaunch.txt' (Get-PveStudentPassword)
+        $r = Invoke-PveGuest $id @'
+$f = 'C:\Windows\Temp\bf-relaunch.txt'; $pw = (Get-Content -LiteralPath $f -Raw).Trim(); Remove-Item -LiteralPath $f -Force
+try {
+  $dom = Get-ADDomain; $nb = $dom.NetBIOSName
+  # The build edits the domain's GPOs (CN=Policies): built-in Administrators may not, Domain Admins may. On a real
+  # competition DC the student is a domain admin too. Group found by SID (-512), so any OS language works.
+  $da = Get-ADGroup "$($dom.DomainSID)-512"
+  if (-not (Get-ADGroupMember $da | Where-Object SamAccountName -eq 'student')) { Add-ADGroupMember $da -Members student }
+  Set-ScheduledTask -TaskName bf-launch -User "$nb\student" -Password $pw | Out-Null
+  Start-ScheduledTask -TaskName bf-launch
+  $t = Get-ScheduledTask -TaskName bf-launch
+  "student in $($da.Name); bf-launch now runs as $($t.Principal.UserId) ($($t.Principal.RunLevel)), state $($t.State)"
+} finally { $pw = $null }
+'@ 120
+        $v.dcRelaunch = (Get-Date).ToString('s'); Save-PveVm $v
+        Write-Host "$Name : domain controller promoted - $r"
+      } catch {
+        try { Invoke-PveGuest $id "Remove-Item -LiteralPath 'C:\Windows\Temp\bf-relaunch.txt' -Force -ErrorAction SilentlyContinue" 60 | Out-Null } catch { }
+        Write-Host "$Name : bf-launch re-registration after promotion failed (will retry): $_"
+      }
+    }
     # The startup trigger usually fires by itself; nudge it when nothing runs (as the VMware lab does).
     if ($p -and -not $p.running -and -not $p.building -and ((Get-Date) - $kick).TotalMinutes -gt 4) {
       $kick = Get-Date; try { Invoke-PveGuest $id 'schtasks.exe /run /tn bf-launch | Out-Null' 30 | Out-Null } catch { }
