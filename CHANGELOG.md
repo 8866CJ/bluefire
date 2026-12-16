@@ -4,6 +4,7 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 ## Pending (not on main yet)
 
+- (pending) Branch `feat/answer-review`: a review page on every image (`http://127.0.0.1:8640/review`). It ends the round for good (the score freezes, the coach sees an "answers revealed" notice, and neither a restart nor a deleted state file reopens it) and only then shows every check's result and the answer key, which the build now seals onto the image (`--no-review` leaves it off). The README tells players about it. The answer-key goldens in the repo are now hashes, so the public repo no longer carries the answers. See D43.
 - (pending) Branch `blind-2` on origin at `9c7e879`, on top of `blind-1`, no PR yet. Five more blind scenarios: winserver2022-moorland-hard, windows11-saltmarsh-hard, debian12-tannery-hard, mint21-orchard-hard and freebsd15-lantern-hard. Not played yet; the hosts must not read their yaml, goldens or diff before the first pass is scored.
 - (pending) Branch `blind-1` on origin, no PR yet. Five new blind scenarios: winserver2022-harbour-hard, windows11-vellum-hard, debian12-larkspur-hard, mint21-ledger-hard and freebsd15-skyline-hard, with the engine support, check kinds, fixtures, tests, README/key goldens and regenerated schema and check docs they need. `0b48042`
 - (pending) `blind-1`: the two Linux scenarios got their config file ordering fixed (debian12-larkspur-hard, mint21-ledger-hard). `b61b80b`

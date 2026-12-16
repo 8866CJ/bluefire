@@ -35,6 +35,10 @@ type Bundle struct {
 	Engine     scenario.Engine              `json:"engine"`
 	EngineSHA  string                       `json:"engine_sha256"` // hash of the installed engine binary
 	DebugHash  string                       `json:"debug_hash"`    // HashAnswer of the coach's debug passphrase, "" = debug view off
+	// Review is the answer key page, sealed again under ReviewKey. The engine opens it only after
+	// the competitor ends the round from the review page (see D-review in docs/DECISIONS.md).
+	// Empty when the image was built with --no-review.
+	Review []byte `json:"review,omitempty"`
 }
 
 const magic = "BFSEAL1\n"
@@ -46,6 +50,9 @@ func derive(secret []byte, purpose string) []byte {
 	}
 	return k
 }
+
+// ReviewKey seals the answer key that the review page shows once the round has ended.
+func ReviewKey(secret []byte) []byte { return derive(secret, "review") }
 
 // MACKey is the key used for state-file and scoreboard authentication.
 func MACKey(secret []byte, purpose string) []byte { return derive(secret, "mac/"+purpose) }

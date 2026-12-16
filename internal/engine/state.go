@@ -73,7 +73,12 @@ type State struct {
 	TimeUpAt    time.Time `json:"time_up_at,omitempty"`
 	FrozenFines int       `json:"frozen_fines,omitempty"` // len(Fines) when time ran out
 	Warned      []int     `json:"warned,omitempty"`       // minutes-left warnings already sent (30, 5, 0 = time up)
-	MAC         string    `json:"mac,omitempty"`
+	// The competitor ended the round on the review page to see the answers. Ending freezes the
+	// score like time running out, for good (see round.go).
+	Ended        bool      `json:"ended,omitempty"`
+	EndedAt      time.Time `json:"ended_at,omitempty"`
+	EndedElapsed int64     `json:"ended_elapsed,omitempty"` // round time when it was ended
+	MAC          string    `json:"mac,omitempty"`
 }
 
 // Point is one sample of the score timeline.

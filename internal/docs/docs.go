@@ -176,6 +176,11 @@ func Readme(r *scenario.Resolved) *Model {
 		"Company policy forbids non-work media files, games, and hacking or password-cracking tools unless this README says otherwise.",
 		"Keep the operating system and applications the company depends on working. Breaking a required service costs points.",
 	}
+	port := sc.Engine.ReportPort
+	if port <= 0 {
+		port = 8640
+	}
+	m.Rules = append(m.Rules, fmt.Sprintf("When you are finished, you can see what you missed at http://127.0.0.1:%d/review. Opening the answers ends the round for good: your score is frozen and nothing you change afterwards counts.", port))
 	if m.Forensics > 0 {
 		m.Rules = append([]string{fmt.Sprintf("There %s on your desktop. Answer %s first: securing the system can destroy the evidence you need.",
 			plural(m.Forensics, "is 1 Forensics Question file", fmt.Sprintf("are %d Forensics Question files", m.Forensics)), plural(m.Forensics, "it", "them"))}, m.Rules...)

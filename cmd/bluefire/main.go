@@ -41,7 +41,7 @@ func init() {
 	commands = append(commands,
 		command{"validate", "<scenario.yaml> [--seed N] [--json]", "check a scenario file and report every problem with file:line:col", cmdValidate},
 		command{"plan", "<scenario.yaml> [--seed N]", "dry run: list every change a build would make", cmdPlan},
-		command{"build", "<scenario.yaml> [--seed N] [--apply] [--engine PATH] [--out DIR] [--debug-pass-file F] [--start] [--keep-tools]", "apply a scenario to this practice VM (dry run unless --apply)", cmdBuild},
+		command{"build", "<scenario.yaml> [--seed N] [--apply] [--engine PATH] [--out DIR] [--debug-pass-file F] [--start] [--keep-tools] [--no-review]", "apply a scenario to this practice VM (dry run unless --apply)", cmdBuild},
 		command{"revert", "", "undo a build on this machine", cmdRevert},
 		command{"readme", "<scenario.yaml> [--seed N] [--format html|md]", "print the README competitors will see", cmdReadme},
 		command{"key", "<scenario.yaml> [--seed N] [--format html|md]", "print the answer key", cmdKey},
@@ -260,6 +260,7 @@ func cmdBuild(args []string) int {
 	debugFile := fs.String("debug-pass-file", "", "file whose first line is the debug passphrase (keep it off the image)")
 	start := fs.Bool("start", false, "start the scoring engine right away instead of at the next boot (for testing)")
 	keep := fs.Bool("keep-tools", false, "do not delete the scenario file, this binary, histories or logs")
+	noReview := fs.Bool("no-review", false, "leave the answer key off the image (the review page then shows check results only)")
 	pos := parse(fs, args)
 	if !need(pos, "scenario file") {
 		return 2
@@ -322,7 +323,7 @@ func cmdBuild(args []string) int {
 		}
 		fmt.Println("Packages will be installed only from", cache)
 	}
-	o := build.Options{EngineBin: seal.StripTrailer(bin), Paths: engine.DefaultPaths(runtime.GOOS), DebugPass: *debugPass, KeepTools: *keep, Start: *start, Log: os.Stdout}
+	o := build.Options{EngineBin: seal.StripTrailer(bin), Paths: engine.DefaultPaths(runtime.GOOS), DebugPass: *debugPass, KeepTools: *keep, NoReview: *noReview, Start: *start, Log: os.Stdout}
 	if !*keep {
 		abs, _ := filepath.Abs(pos[0])
 		o.Cleanup = []string{abs, self, *enginePath}

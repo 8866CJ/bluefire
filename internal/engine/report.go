@@ -37,6 +37,8 @@ type Report struct {
 	Waiting  bool    `json:"waiting,omitempty"`   // start_button image whose round has not started
 	TeamMode string  `json:"team_mode,omitempty"` // off | optional | required
 	TimeUp   bool    `json:"time_up,omitempty"`   // time_limit reached: the score is final
+	Ended    bool    `json:"ended,omitempty"`     // the round was ended on the review page: the score is final
+	Review   bool    `json:"review,omitempty"`    // the image has a review page with an answer key
 	// Debug data: never rendered in the competitor report.
 	Awards []Award `json:"-"`
 	Events []Event `json:"-"`
@@ -71,9 +73,13 @@ func (e *Engine) report(awards []Award, tot Totals, now time.Time) *Report {
 	r.Board = e.board
 	r.TeamMode = e.TeamMode()
 	r.Waiting = e.Bundle.Engine.StartButton && !s.RoundStarted
-	if r.TimeUp = s.TimeUp; r.TimeUp {
+	if r.TimeUp = s.TimeUp; r.TimeUp && r.TimeLimit > 0 {
 		r.Elapsed = min(r.Elapsed, int64(r.TimeLimit)*60)
 	}
+	if r.Ended = s.Ended; r.Ended {
+		r.Elapsed = min(r.Elapsed, s.EndedElapsed)
+	}
+	r.Review = len(e.Bundle.Review) > 0
 	for _, a := range awards {
 		switch {
 		case a.Points > 0 && a.IsGroup:
@@ -104,13 +110,14 @@ func fmtDur(sec int64) string {
 }
 
 var flagText = map[string]string{
-	"engine-stopped":  "The scoring engine was stopped for a while",
-	"clock-rollback":  "The system clock was set back",
-	"time-jump":       "The system clock jumped (clock change or snapshot revert)",
-	"integrity":       "The scoring engine was modified",
-	"state-tamper":    "The saved score was modified and has been recomputed",
-	"state-write":     "The score could not be saved",
-	"snapshot-revert": "The scoreboard saw this image go back to an earlier state",
+	"engine-stopped":   "The scoring engine was stopped for a while",
+	"clock-rollback":   "The system clock was set back",
+	"time-jump":        "The system clock jumped (clock change or snapshot revert)",
+	"integrity":        "The scoring engine was modified",
+	"state-tamper":     "The saved score was modified and has been recomputed",
+	"state-write":      "The score could not be saved",
+	"snapshot-revert":  "The scoreboard saw this image go back to an earlier state",
+	"answers-revealed": "The round was ended early to see the answers",
 }
 
 func spark(h []Point) template.HTML {
@@ -194,9 +201,10 @@ table{width:100%;border-collapse:collapse;background:var(--card);font-size:.85re
 <div class="stat"><b>{{.R.Found}} out of {{.R.Scored}}</b><small>scored vulnerabilities found</small></div>
 <div class="stat pen"><b>{{.R.Penalties}}</b><small>penalty points</small></div>
 <div class="stat"><b>{{dur .R.Elapsed}}</b><small>round time</small></div>
-{{if .R.TimeLimit}}<div class="stat"><b>{{if .R.TimeUp}}Time is up{{else}}{{remaining .R}}{{end}}</b><small>of {{.R.TimeLimit}} minutes</small></div>{{end}}
+{{if .R.TimeLimit}}<div class="stat"><b>{{if .R.Ended}}Ended{{else if .R.TimeUp}}Time is up{{else}}{{remaining .R}}{{end}}</b><small>of {{.R.TimeLimit}} minutes</small></div>{{end}}
 </div>
-{{if .R.TimeUp}}<div class="flags" role="status"><strong>Time is up.</strong> Your final score is {{.Score}} points. Changes made now no longer count.</div>{{end}}
+{{if .R.Ended}}<div class="flags" role="status"><strong>The round has ended.</strong> Your final score is {{.Score}} points. Changes made now no longer count.{{if not .Debug}} See what you missed on the review page: <a href="http://127.0.0.1:{{.R.Port}}/review">http://127.0.0.1:{{.R.Port}}/review</a>.{{end}}</div>
+{{else if .R.TimeUp}}<div class="flags" role="status"><strong>Time is up.</strong> Your final score is {{.Score}} points. Changes made now no longer count.{{if not .Debug}} To see what you missed, open <a href="http://127.0.0.1:{{.R.Port}}/review">http://127.0.0.1:{{.R.Port}}/review</a>.{{end}}</div>{{end}}
 {{if .R.Waiting}}<div class="flags" role="status"><strong>The round has not started.</strong> The clock starts when you press Start round on <a href="http://127.0.0.1:{{.R.Port}}/start">http://127.0.0.1:{{.R.Port}}/start</a>.</div>{{end}}
 {{if .R.Flags}}<div class="flags" role="alert"><strong>Notices for your coach</strong>{{range .R.Flags}}<p>{{flag .Kind}}{{if gt .Count 1}} (×{{.Count}}){{end}}</p>{{end}}</div>{{end}}
 <h2>Points gained</h2>
@@ -212,7 +220,8 @@ table{width:100%;border-collapse:collapse;background:var(--card);font-size:.85re
 <h2>Debug: flags</h2>{{range .R.Flags}}<p><b>{{.Kind}}</b> ×{{.Count}}: {{.Detail}}</p>{{else}}<p>none</p>{{end}}
 {{end}}
 <footer>Updated {{.R.Generated.Format "2006-01-02 15:04:05"}} · pass #{{.R.Seq}}.{{if .R.Board}} Scoreboard: {{.R.Board}}.{{end}}
-{{if not .Debug}}This page refreshes every 30 seconds. To score right now{{if ne .R.TeamMode "off"}} or set your team ID{{end}}, open <a href="http://127.0.0.1:{{.R.Port}}/">http://127.0.0.1:{{.R.Port}}/</a>.{{end}}
+{{if not .Debug}}This page refreshes every 30 seconds. To score right now{{if ne .R.TeamMode "off"}} or set your team ID{{end}}, open <a href="http://127.0.0.1:{{.R.Port}}/">http://127.0.0.1:{{.R.Port}}/</a>.
+{{if not .R.TimeUp}}<br>Finished? <a href="http://127.0.0.1:{{.R.Port}}/review">End the round and see what you missed</a>. This stops scoring for good.{{end}}{{end}}
 <br>Bluefire is a practice tool for student cyber-defense teams. It is not affiliated with any competition.</footer>
 </main></body></html>
 `))

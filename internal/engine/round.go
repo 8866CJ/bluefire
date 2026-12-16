@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"bluefire/internal/scenario"
+	"bluefire/internal/seal"
 )
 
 // Round mechanics: the time limit (score freeze, warnings) and team ID modes.
@@ -103,4 +104,64 @@ func (e *Engine) StartRoundAs(team string) bool {
 	}
 	e.StartRound()
 	return true
+}
+
+// ---- ending the round to see the answers ----
+
+// endRound freezes the score for good, the same way time running out does.
+func (s *State) endRound(at time.Time, elapsed int64) {
+	if !s.TimeUp {
+		s.TimeUp, s.TimeUpAt, s.FrozenFines = true, at, len(s.Fines)
+	}
+	if !slices.Contains(s.Warned, 0) { // no "Time is up" notice for a round the competitor ended
+		s.Warned = append(s.Warned, 0)
+	}
+	s.Ended, s.EndedAt, s.EndedElapsed = true, at, elapsed
+}
+
+// Ended reports whether the round was ended on the review page. It does not wait for a scoring pass.
+func (e *Engine) Ended() bool { return e.ended.Load() }
+
+// HasAnswerKey reports whether the image carries a sealed answer key for the review page.
+func (e *Engine) HasAnswerKey() bool { return len(e.Bundle.Review) > 0 }
+
+// EndRound scores the image one last time, then ends the round for good: the score is frozen,
+// the review page may show every check and the answer key, and the coach sees an
+// "answers-revealed" notice. It is recorded in the state and in the anchor, so neither a restart
+// nor a deleted state file reopens scoring. It returns the final report.
+func (e *Engine) EndRound() *Report {
+	if e.Ended() {
+		return e.Tick()
+	}
+	e.Tick() // fixes made since the last pass still count
+	e.mu.Lock()
+	now := e.Clock.Wall()
+	s := e.state
+	if !s.Ended {
+		s.endRound(now, s.Elapsed)
+		s.flag("answers-revealed", fmt.Sprintf("the round was ended on the review page after %s of round time to see the answers; the score is final", fmtDur(s.Elapsed)), now)
+		s.event(seal.MACKey(e.secret, "state"), Event{Time: now, Elapsed: s.Elapsed, Kind: "flag", Title: "Round ended to see the answers", Evidence: "review page"})
+		e.ended.Store(true)
+	}
+	e.mu.Unlock()
+	r := e.Tick() // saves the state and anchor and rewrites the desktop report as final
+	if e.Notify != nil {
+		e.Notify("Round ended", fmt.Sprintf("Your final score is %d points. The answers are on the review page.", r.Points+r.Penalties), false)
+	}
+	return r
+}
+
+// AnswerKeyHTML opens the sealed answer key. It refuses until the round has been ended.
+func (e *Engine) AnswerKeyHTML() (string, error) {
+	if !e.Ended() {
+		return "", fmt.Errorf("the round is still running: end it on the review page first")
+	}
+	if !e.HasAnswerKey() {
+		return "", fmt.Errorf("this image was built without an answer key (--no-review)")
+	}
+	b, err := seal.Open(seal.ReviewKey(e.secret), e.Bundle.Review)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }

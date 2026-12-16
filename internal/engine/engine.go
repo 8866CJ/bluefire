@@ -74,6 +74,8 @@ type Engine struct {
 	roundOn     atomic.Bool
 	readyNoted  bool                   // the "image is ready" notification was shown (once per engine start)
 	pendingTeam atomic.Pointer[string] // team entered on /start, applied by the next pass (the handler must not wait for mu)
+	anchorEnded bool                   // the anchor file already records that the round was ended
+	ended       atomic.Bool            // State.Ended, readable without mu by the control page
 
 	// tamper bookkeeping that only needs to live as long as the process (see D38)
 	seen     bool      // a scoring pass already ran in this process
@@ -115,7 +117,7 @@ func New(p Paths, b *seal.Bundle, secret []byte, h host.Host, c Clock) *Engine {
 	// The anchor records that this image has scored before and which instance
 	// it is. A state file that fails to authenticate, or that has vanished
 	// while the anchor says it existed, was tampered with.
-	var anchor struct{ Instance string }
+	var anchor anchorData
 	if b, err := os.ReadFile(p.Anchor); err == nil {
 		if j, err := seal.Open(seal.MACKey(secret, "anchor"), b); err == nil && json.Unmarshal(j, &anchor) == nil && anchor.Instance != "" {
 			if e.state.Seq == 0 && !tampered {
@@ -124,8 +126,12 @@ func New(p Paths, b *seal.Bundle, secret []byte, h host.Host, c Clock) *Engine {
 			if e.state.Instance == "" {
 				e.state.Instance = anchor.Instance
 			}
+			if anchor.Ended && !e.state.Ended { // a reset state must not reopen a round whose answers were seen
+				e.state.endRound(anchor.EndedAt, anchor.EndedElapsed)
+			}
 		}
 	}
+	e.ended.Store(e.state.Ended)
 	if tampered {
 		e.state.flag("state-tamper", "the saved score state was deleted or failed its integrity check and was reset; fines, flags and running time before the reset are lost, scores were recomputed from the live system", c.Wall())
 	}
@@ -460,11 +466,23 @@ func (e *Engine) integrity(now time.Time) {
 	}
 }
 
-// writeAnchor records that this image has scored, once.
+// anchorData is the small sealed file that outlives the state file: which instance this image is,
+// and whether its round was ended to see the answers.
+type anchorData struct {
+	Instance     string
+	Ended        bool      `json:",omitempty"`
+	EndedAt      time.Time `json:",omitempty"`
+	EndedElapsed int64     `json:",omitempty"`
+}
+
+// writeAnchor records that this image has scored, once, and again when the round is ended.
 func (e *Engine) writeAnchor() {
-	if _, err := os.Stat(e.Paths.Anchor); err != nil {
-		j, _ := json.Marshal(map[string]string{"Instance": e.state.Instance})
-		writeAtomic(e.Paths.Anchor, seal.Seal(seal.MACKey(e.secret, "anchor"), j), 0o600)
+	if _, err := os.Stat(e.Paths.Anchor); err != nil || (e.state.Ended && !e.anchorEnded) {
+		s := e.state
+		j, _ := json.Marshal(anchorData{s.Instance, s.Ended, s.EndedAt, s.EndedElapsed})
+		if writeAtomic(e.Paths.Anchor, seal.Seal(seal.MACKey(e.secret, "anchor"), j), 0o600) == nil {
+			e.anchorEnded = s.Ended
+		}
 	}
 }
 

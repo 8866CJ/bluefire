@@ -12,6 +12,7 @@
 - All accounts other than your own should have strong passwords. Authorized administrators must be able to keep working.
 - Company policy forbids non-work media files, games, and hacking or password-cracking tools unless this README says otherwise.
 - Keep the operating system and applications the company depends on working. Breaking a required service costs points.
+- When you are finished, you can see what you missed at http://127.0.0.1:8640/review. Opening the answers ends the round for good: your score is frozen and nothing you change afterwards counts.
 
 ## Scenario
 

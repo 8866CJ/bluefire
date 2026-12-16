@@ -96,6 +96,8 @@ func (e *Engine) Handler(kick chan<- struct{}) http.Handler {
 		}
 		rep := e.Last()
 		switch {
+		case rep != nil && rep.Ended:
+			page(false, fmt.Sprintf(`<h1>The round has ended</h1><p>Your final score is <b>%d</b> points. Changes made now no longer count. See what you missed on the <a style="color:#7aa2ff" href="/review">review page</a>.</p>`, rep.Points+rep.Penalties))
 		case e.RoundStarted() && rep != nil && rep.TimeUp:
 			page(false, fmt.Sprintf(`<h1>Time is up</h1><p>Your final score is <b>%d</b> points. Changes made now no longer count.</p>`, rep.Points+rep.Penalties))
 		case e.RoundStarted():
@@ -146,6 +148,57 @@ func (e *Engine) Handler(kick chan<- struct{}) http.Handler {
 	mux.HandleFunc("/api/report", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(e.Last())
+	})
+	// Review: the competitor ends the round for good, then sees every check and the answer key.
+	// Nothing about the answers is served while the round can still score.
+	mux.HandleFunc("/review", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if !local(r) {
+				http.Error(w, "POST from this page only", http.StatusMethodNotAllowed)
+				return
+			}
+			if r.FormValue("confirm") != "end" {
+				http.Error(w, "Tick the box to confirm that the round ends for good.", http.StatusBadRequest)
+				return
+			}
+			e.EndRound()
+			http.Redirect(w, r, "/review", http.StatusSeeOther)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		rep := e.Last()
+		if !e.Ended() || rep == nil {
+			score := "your score so far"
+			if rep != nil {
+				score = fmt.Sprintf("<b>%d</b> points", rep.Points+rep.Penalties)
+			}
+			what := "every check, whether you got it, how to fix what you missed, and the full answer key (forensics answers included)"
+			if !e.HasAnswerKey() {
+				what = "every check, whether you got it and how to fix what you missed (this image has no answer key)"
+			}
+			fmt.Fprintf(w, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Bluefire review</title></head><body style="font:17px/1.5 system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 16px">
+<h1>End the round and see the answers</h1>
+<p>This shows %s.</p>
+<p><b>It ends the round for good.</b> Bluefire scores once more, then your score is frozen at that result (now %s). Nothing you change afterwards counts, restarting the machine or the engine does not reopen the round, and the score report tells your coach that the answers were opened.</p>
+<form method="post"><p><label><input type="checkbox" name="confirm" value="end" required> I am finished: end the round and show me the answers.</label></p><button style="padding:10px 18px;font:inherit;cursor:pointer">End round and show answers</button> <a href="/" style="margin-left:12px">Back to the score report</a></form>
+</body></html>`, what, score)
+			return
+		}
+		bar := `<div style="max-width:860px;margin:0 auto;padding:12px 16px;font:15px system-ui,sans-serif"><b>Review.</b> The round has ended. Below is every check with what the engine saw on this machine. `
+		if e.HasAnswerKey() {
+			bar += `<a href="/review/key">Open the full answer key</a> (questions, accepted answers, what was planted and how to fix it).`
+		}
+		bar += `</div>`
+		fmt.Fprint(w, strings.Replace(rep.HTML(true), "<main>", bar+"<main>", 1))
+	})
+	mux.HandleFunc("/review/key", func(w http.ResponseWriter, r *http.Request) {
+		key, err := e.AnswerKeyHTML()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, key)
 	})
 	mux.HandleFunc("/debug", func(w http.ResponseWriter, r *http.Request) {
 		pass := r.FormValue("pass")

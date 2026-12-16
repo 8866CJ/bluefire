@@ -1,6 +1,8 @@
 package docs_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"os"
 	"path/filepath"
@@ -30,6 +32,11 @@ func load(t *testing.T, file string, seed *int64) *scenario.Resolved {
 // TestGolden pins the exact README and answer key of every shipped scenario
 // at its default seed. Run `go test ./internal/docs -update` after an
 // intentional change and review the diff.
+//
+// The answer keys are pinned by hash only (<id>.key.sha256): the repo is
+// public, and a key in it would give away every scenario's answers, blind ones
+// included. To read a key, run `bluefire key scenarios/<id>.yaml` or end the
+// round on a built image's review page.
 func TestGolden(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join("..", "..", "scenarios", "*.yaml"))
 	if len(files) < 5 {
@@ -40,7 +47,7 @@ func TestGolden(t *testing.T) {
 		res := load(t, filepath.Base(f), nil)
 		for suffix, got := range map[string]string{
 			".readme.md": docs.ReadmeMarkdown(res), ".readme.html": docs.ReadmeHTML(res),
-			".key.md": docs.AnswerKeyMarkdown(res), ".key.html": docs.AnswerKeyHTML(res),
+			".key.sha256": "md " + sha(docs.AnswerKeyMarkdown(res)) + "\nhtml " + sha(docs.AnswerKeyHTML(res)) + "\n",
 		} {
 			golden := filepath.Join("testdata", name+suffix)
 			if *update {
@@ -53,8 +60,26 @@ func TestGolden(t *testing.T) {
 				t.Fatalf("%s missing; run with -update", golden)
 			}
 			if string(want) != got {
-				t.Errorf("%s differs from the generated output; run `go test ./internal/docs -update` and review", golden)
+				if strings.HasSuffix(suffix, ".sha256") {
+					t.Errorf("the answer key of %s changed; review it with `bluefire key scenarios/%s.yaml`, then run `go test ./internal/docs -update`", name, name)
+				} else {
+					t.Errorf("%s differs from the generated output; run `go test ./internal/docs -update` and review", golden)
+				}
 			}
+		}
+	}
+}
+
+func sha(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+// TestNoAnswerKeysInRepo keeps plaintext answer keys out of the public repo.
+func TestNoAnswerKeysInRepo(t *testing.T) {
+	for _, pat := range []string{"*.key.md", "*.key.html"} {
+		if m, _ := filepath.Glob(filepath.Join("testdata", pat)); len(m) > 0 {
+			t.Errorf("answer keys in testdata (the repo is public): %v; delete them, only <id>.key.sha256 is kept", m)
 		}
 	}
 }

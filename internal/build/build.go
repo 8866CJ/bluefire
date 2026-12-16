@@ -31,6 +31,7 @@ type Options struct {
 	EngineBin []byte       // the bluefire-engine binary for the target
 	Paths     engine.Paths // where the engine lives on the image
 	DebugPass string       // enables the coach debug view when not empty
+	NoReview  bool         // leave the answer key off the image: the review page then shows results only
 	Cleanup   []string     // extra files to delete at finalize (scenario file, builder binary)
 	KeepTools bool         // skip log/history cleanup (for debugging a scenario)
 	Start     bool         // start the engine now instead of at the next boot (testing)
@@ -154,6 +155,9 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	}
 	if o.DebugPass != "" {
 		b.DebugHash = seal.HashAnswer(o.DebugPass, res.Source.Stream("debug-salt").Hex(8))
+	}
+	if !o.NoReview {
+		b.Review = seal.Seal(seal.ReviewKey(secret), []byte(docs.AnswerKeyHTML(res)))
 	}
 	if err := installEngine(h, o.Paths, bin, secret, b, res, o.Start); err != nil {
 		undo()
