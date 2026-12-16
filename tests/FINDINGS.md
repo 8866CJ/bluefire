@@ -13,7 +13,7 @@ Tests that reproduce a real defect are skipped with `KNOWN <id>` and the code wa
 
 ## Coverage of the differential oracle (what is NOT proven)
 
-The oracle fixes each scored check with an independent fixer where the test has one (21 check types, 681 of 1420 scored checks
+The oracle fixes each scored check with an independent fixer where the test has one (21 check types, 681 of 1348 scored checks
 on one seed). For the rest it uses the check's own `Revert`. After both, **72 scored checks (5 %) of 26 types still do not pass**,
 so "this scenario can reach its maximum" is **not shown** for them. They are stock-weak settings that need a real fix and have
 no independent fixer yet: `program.outdated` (19), `win.ad_account` (6), `win.chrome_setting` (6), `win.lsa_package` (4),
