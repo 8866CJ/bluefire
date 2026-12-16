@@ -457,19 +457,23 @@ func (l *Linux) dconf(user string, args ...string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("user %s: %w", user, ErrNotExist)
 	}
-	// Never let the caller's own session leak in (root's XDG_RUNTIME_DIR over SSH).
-	pre := []string{"-u", user, "--", "env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS", "HOME=" + u.Home}
-	if fileExists("/run/user/" + strconv.Itoa(u.UID)) {
-		pre = append(pre, "XDG_RUNTIME_DIR=/run/user/"+strconv.Itoa(u.UID))
+	// Run as the user directly, with only these variables: never the caller's own session (root's XDG_RUNTIME_DIR
+	// over SSH), and no helper binary in between that the scenario may have made set-uid (see uxRunAs).
+	run := strconv.Itoa(u.UID)
+	env := []string{"LC_ALL=C", "HOME=" + u.Home, "USER=" + user, "LOGNAME=" + user,
+		"PATH=/usr/local/bin:/usr/bin:/bin"}
+	if fileExists("/run/user/" + run) {
+		env = append(env, "XDG_RUNTIME_DIR=/run/user/"+run)
 	}
+	name, cargs := "/usr/bin/dconf", args
 	if args[0] != "read" {
-		if fileExists("/run/user/" + strconv.Itoa(u.UID) + "/bus") {
-			pre = append(pre, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"+strconv.Itoa(u.UID)+"/bus")
+		if fileExists("/run/user/" + run + "/bus") {
+			env = append(env, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"+run+"/bus")
 		} else {
-			pre = append(pre, "dbus-run-session", "--")
+			name, cargs = "/usr/bin/dbus-run-session", append([]string{"--", "/usr/bin/dconf"}, args...)
 		}
 	}
-	out, code, err := l.Run("runuser", append(append(pre, "dconf"), args...)...)
+	out, code, err := uxRunAs(l.CmdTimeout, u.UID, u.GID, env, name, cargs...)
 	if err != nil {
 		return "", err
 	}

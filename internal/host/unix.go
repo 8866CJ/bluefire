@@ -183,6 +183,35 @@ func uxWalk(root string, skip map[string]bool, fn func(string, FileInfo) error) 
 
 // uxRun runs a command with a time limit (0 = 20 minutes), extra environment
 // and optional standard input, and returns its combined output and exit code.
+// uxRunAs runs a program directly as uid/gid (no runuser, su or env in between) with exactly the given
+// environment. A scenario can leave a set-uid bit on a helper such as env or runuser; a program started through it
+// would run with real uid != effective uid, glibc's secure mode, where GLib refuses a session bus ("Cannot spawn
+// a message bus when AT_SECURE is set").
+func uxRunAs(limit time.Duration, uid, gid int, env []string, name string, args ...string) (string, int, error) {
+	if limit <= 0 {
+		limit = 20 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), NoSetGroups: true}}
+	cmd.Dir = "/"
+	cmd.WaitDelay = 10 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return string(out), -1, fmt.Errorf("%s timed out after %s", name, limit)
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return string(out), ee.ExitCode(), nil
+	}
+	if err != nil {
+		return string(out), -1, err
+	}
+	return string(out), 0, nil
+}
+
 func uxRun(limit time.Duration, env []string, stdin string, name string, args ...string) (string, int, error) {
 	if limit <= 0 {
 		limit = 20 * time.Minute
