@@ -220,6 +220,13 @@ func (w *Windows) asSystem(script string) error {
 	return nil
 }
 
+// mpRetry runs a Defender preference cmdlet again (at most 4 tries, 15 s apart) while Defender's service does not
+// answer: 0x800106ba (RPC server unavailable) or 0x800106b5 (RPC server too busy). A Defender platform update during
+// the build restarts the service for a minute or two, and a build once failed on it.
+func mpRetry(cmd string) string {
+	return "for ($i = 1; ; $i++) { try { " + cmd + " -ErrorAction Stop; break } catch { if ($i -ge 4 -or \"$_\" -notmatch '0x800106b[a5]') { throw }; Start-Sleep 15 } }"
+}
+
 func (w *Windows) ps(script string) (string, error) {
 	w.pmu.Lock()
 	if r, ok := w.pass[script]; ok { // errors too: a query that timed out must not cost 90 s per check
@@ -896,7 +903,7 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 			if strings.EqualFold(value, "true") {
 				verb = "Add"
 			}
-			_, err := w.ps(verb + "-MpPreference -ExclusionPath " + psq(prop))
+			_, err := w.ps(mpRetry(verb + "-MpPreference -ExclusionPath " + psq(prop)))
 			return err
 		}
 		v := value
@@ -905,7 +912,7 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 		} else if _, err := strconv.Atoi(v); err != nil {
 			v = psq(v)
 		}
-		_, err := w.ps("Set-MpPreference -" + strings.Map(alnum, prop) + " " + v)
+		_, err := w.ps(mpRetry("Set-MpPreference -" + strings.Map(alnum, prop) + " " + v))
 		return err
 	case "mitigation":
 		verb := "-Enable "
