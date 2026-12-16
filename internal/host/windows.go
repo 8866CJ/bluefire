@@ -4,6 +4,7 @@ package host
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -193,6 +195,31 @@ func (w *Windows) must(name string, args ...string) error {
 }
 
 // ps runs a PowerShell script and returns its trimmed output.
+// asSystem runs a PowerShell script as LocalSystem through a one-shot scheduled task and waits for it (two
+// minutes at most). For the few things Windows refuses to do for an account that has no interactive logon.
+func (w *Windows) asSystem(script string) error {
+	const o = `C:\Windows\Temp\bf-sys.out`
+	inner := "$r = try { & { " + script + " } *>&1 | Out-Null; 'BF-OK' } catch { 'BF-ERR: ' + $_ }; Set-Content -LiteralPath '" + o + "' $r"
+	u := utf16.Encode([]rune(inner))
+	raw := make([]byte, 2*len(u))
+	for i, c := range u {
+		raw[2*i], raw[2*i+1] = byte(c), byte(c>>8)
+	}
+	enc := base64.StdEncoding.EncodeToString(raw)
+	out, err := w.runPS("Remove-Item '" + o + "' -Force -ErrorAction SilentlyContinue; " +
+		"$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -NonInteractive -EncodedCommand " + enc + "'; " +
+		"Register-ScheduledTask -TaskName bf-sys -Action $a -User 'NT AUTHORITY\\SYSTEM' -RunLevel Highest -Force | Out-Null; Start-ScheduledTask -TaskName bf-sys; " +
+		"$end = (Get-Date).AddMinutes(2); do { Start-Sleep -Milliseconds 500; $r = Get-Content '" + o + "' -ErrorAction SilentlyContinue } until ((\"$r\" -match 'BF-(OK|ERR)') -or (Get-Date) -gt $end); " +
+		"Unregister-ScheduledTask -TaskName bf-sys -Confirm:$false; Remove-Item '" + o + "' -Force -ErrorAction SilentlyContinue; if ($r) { \"$r\" } else { 'BF-ERR: no result within 2 minutes' }")
+	if err != nil {
+		return err
+	}
+	if i := strings.Index(out, "BF-ERR:"); i >= 0 {
+		return fmt.Errorf("as SYSTEM: %s", strings.TrimSpace(out[i+7:]))
+	}
+	return nil
+}
+
 func (w *Windows) ps(script string) (string, error) {
 	w.pmu.Lock()
 	if r, ok := w.pass[script]; ok { // errors too: a query that timed out must not cost 90 s per check
@@ -941,25 +968,26 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 			"New-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding -Property @{Filter=[ref]$f;Consumer=[ref]$c} | Out-Null")
 		return err
 	case "bits":
+		// BITS refuses jobs for an account without an interactive logon (0x800704DD), and the build runs as a
+		// batch task: create and remove the job as SYSTEM.
 		n := psq(key)
 		if value == "" {
-			_, err := w.ps("Get-BitsTransfer -AllUsers | Where-Object { $_.DisplayName -eq " + n + " } | Remove-BitsTransfer")
-			return err
+			return w.asSystem("Get-BitsTransfer -AllUsers | Where-Object { $_.DisplayName -eq " + n + " } | Remove-BitsTransfer")
 		}
 		// value is the (inert) script the job's notify command runs. The job downloads from a closed local port,
 		// so it stays in a retry loop and keeps the command registered, the way BITS persistence works.
-		for _, a := range [][]string{
-			{"/create", key},
-			{"/addfile", key, "http://127.0.0.1:9/update.bin", `C:\ProgramData\` + key + `.tmp`},
-			{"/SetNotifyCmdLine", key, `C:\Windows\System32\cmd.exe`, "/c \"" + value + "\""},
-			{"/SetMinRetryDelay", key, "60"},
-			{"/resume", key},
-		} {
-			if err := w.must("bitsadmin.exe", a...); err != nil {
-				return err
+		b := func(args ...string) string {
+			q := make([]string, len(args))
+			for i, a := range args {
+				q[i] = psq(a)
 			}
+			return "& bitsadmin.exe " + strings.Join(q, " ") + " | Out-Null; if ($LASTEXITCODE) { throw 'bitsadmin " + args[0] + " exit ' + $LASTEXITCODE }; "
 		}
-		return nil
+		return w.asSystem(b("/create", key) +
+			b("/addfile", key, "http://127.0.0.1:9/update.bin", `C:\ProgramData\`+key+`.tmp`) +
+			b("/SetNotifyCmdLine", key, `C:\Windows\System32\cmd.exe`, `/c "`+value+`"`) +
+			b("/SetMinRetryDelay", key, "60") +
+			b("/resume", key))
 	case "share":
 		if value == "" {
 			return w.must("net.exe", "share", key, "/delete", "/y")
