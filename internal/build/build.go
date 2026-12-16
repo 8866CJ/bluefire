@@ -443,6 +443,21 @@ func installEngine(h host.Host, p engine.Paths, bin, secret []byte, b *seal.Bund
 	return nil
 }
 
+// emptyLog empties a log file in place. A new file renamed over it would leave
+// syslogd/rsyslogd writing to the old, deleted one, so the evidence a scenario
+// logs after the cleanup (forensics.evidence, store syslog) never reached the
+// file on disk. Falls back to WriteFile where truncate(1) is missing.
+func emptyLog(h host.Host, l string) {
+	fi, err := h.Stat(l)
+	if err != nil || fi.IsDir {
+		return
+	}
+	if _, code, err := h.Run("truncate", "-s", "0", l); err == nil && code == 0 && host.ReadString(h, l) == "" {
+		return
+	}
+	h.WriteFile(l, nil, fi.Mode)
+}
+
 // cleanup removes what would give the answers away: histories, the build
 // inputs, and the log entries the build itself produced.
 func cleanup(h host.Host, o *Options) {
@@ -469,9 +484,7 @@ func cleanup(h host.Host, o *Options) {
 		}
 	}
 	for _, l := range []string{"/var/log/auth.log", "/var/log/apt/history.log", "/var/log/apt/term.log", "/var/log/dpkg.log", "/var/log/syslog", "/var/log/ufw.log", "/var/log/lastlog", "/var/log/faillog", "/var/log/alternatives.log"} {
-		if fi, err := h.Stat(l); err == nil && !fi.IsDir {
-			h.WriteFile(l, nil, fi.Mode)
-		}
+		emptyLog(h, l)
 	}
 	if names, err := h.List("/var/log/apt"); err == nil {
 		for _, n := range names {
@@ -495,9 +508,7 @@ func cleanup(h host.Host, o *Options) {
 			}
 		}
 		for _, l := range []string{"/var/log/messages", "/var/log/security", "/var/log/auth.log", "/var/log/cron", "/var/log/maillog", "/var/log/utx.log", "/var/log/utx.lastlogin", "/var/log/userlog"} {
-			if fi, err := h.Stat(l); err == nil && !fi.IsDir {
-				h.WriteFile(l, nil, fi.Mode)
-			}
+			emptyLog(h, l)
 		}
 		if names, err := h.List("/var/log"); err == nil {
 			for _, n := range names {
