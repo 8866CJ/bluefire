@@ -1,0 +1,166 @@
+# Hard · Windows Server 2022 application/relay server for a freight broker.
+# Remote Desktop and WinRM (used by the monitoring vendor) are REQUIRED; SMB is
+# not used. Built to test what the toolkit has not seen: Winlogon Userinit,
+# AppInit/AppCert DLLs, netsh helpers, SilentProcessExit monitors, Defender
+# policy exclusions, WinRM/RDP-shadow/NTLM/null-session settings and UAC
+# remote-token filtering, with forensics answers that live only in the registry.
+bluefire: 1
+id: winserver2022-relay-hard
+name: Kestrel Freight Relay Server
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 6611
+
+story:
+  company: Kestrel Freight Brokerage
+  text: |
+    Kestrel Freight Brokerage matches lorries with loads for about sixty
+    hauliers. This Windows Server runs the overnight relay that passes load
+    offers between the booking site and the hauliers' tracking systems. The
+    two system administrators manage it with Remote Desktop, and the
+    monitoring vendor checks it every five minutes over Windows Remote
+    Management (WinRM). Both must keep working. The relay does not use file
+    sharing.
+
+    Three weeks ago an outside "performance consultant" spent two days on the
+    server. Since then the security team has seen logons at odd hours, an
+    antivirus that stays strangely quiet, and traffic to an address nobody
+    recognises. The consultant was careful: nothing new shows up in the
+    Startup folder or the usual Run keys. Work out what was changed, answer
+    the questions on the desktop, and harden the server without breaking
+    Remote Desktop or WinRM.
+
+    The brokerage has not approved any remote-control tool other than Remote
+    Desktop, and file-archiving or "system cleaner" utilities are not allowed
+    on servers.
+
+you: {name: odile}
+users:
+  admins:
+    - {name: ferrand, password: "Haulage#Tarn42"}
+    - {name: quenby, password: "Pallet!Wren77"}
+  standard: [aubrey, corwin, delphine, esmond, florian, ginevra, hamish]
+services:
+  critical: [rdp, winrm]
+business_dirs: ['C:\Relay']
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  nshelper: {pick_from: [ifmonx, dhcpmonx, rasmontr, wcnmon]}
+  uiexe: {pick_from: [wininitx.exe, userhelp.exe, logonui32.exe, sessmgr.exe]}
+  aidll: {pick_from: [dwmhook.dll, uxtheme32.dll, msimg64.dll]}
+  acname: {pick_from: [AppCompatShim, CertFilter, ImageVerify]}
+  spexe: {pick_from: [crashrep.exe, werfault32.exe, dumpsvc.exe]}
+  exdir: {pick_from: [C:\ProgramData\RelayCache, C:\ProgramData\PerfLogsX, C:\Users\Public\Libraries\Sync]}
+  svc: {pick_from: [RelayPerfAgent, LoadQueueMonitor, TransitMetricsSvc]}
+  wmi: {pick_from: [Relay Latency Sampler, Queue Depth Watcher, Thermal Zone Poller]}
+  msg: {pick_from: ["the consultant left the winrm door open", "do not reboot until friday", "exclusion keeps the tools quiet"]}
+  ref: {hex: 6}
+
+groups:
+  - {id: passwords, title: Password policy, points: 12, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: remote, title: WinRM and Remote Desktop configured safely, points: 15, mode: proportional}
+  - {id: netauth, title: Network authentication hardened, points: 15, mode: proportional}
+  - {id: hijack, title: Code-injection settings back to safe defaults, points: 12, mode: proportional}
+
+checks:
+  # Forensics: every answer is only in the registry.
+  - id: fq-netsh
+    type: forensics.question
+    points: 8
+    params:
+      question: "A helper DLL was registered with netsh so that it loads every time netsh runs. What is the helper's registered name?"
+      answers: ["${nshelper}"]
+  - id: fq-userinit
+    type: forensics.question
+    points: 8
+    params:
+      question: "Windows now starts an extra program for every user at logon, through the same setting that starts userinit.exe. What is that program's file name?"
+      answers: ["${uiexe}", 'C:\Windows\System32\${uiexe}']
+  - id: fq-exclusion
+    type: forensics.question
+    points: 7
+    params:
+      question: "Microsoft Defender has been told by policy to skip one folder. What is the full path of that folder?"
+      answers: ["${exdir}"]
+  - {id: fq-note, type: forensics.base64, points: 5, params: {secret: "${msg}", path: "~delphine/Documents/handover.txt"}}
+  - {id: fq-hash, type: forensics.sha256, points: 5, params: {path: 'C:\Relay\Offers\offer-batch-${ref}.json', content: "{\"batch\": \"${ref}\"}\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}}
+  - {id: demote-esmond, type: admin.unauthorized, points: 5, params: {user: esmond}}
+  - {id: corwin-blank, type: user.empty_password, points: 4, params: {user: corwin}}
+  - {id: hamish-weak, type: user.weak_password, points: 4, params: {user: hamish, password: "freight"}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: blank-pw, type: win.blank_passwords, points: 3}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "4"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-maxage, type: win.secpol, group: passwords, params: {key: MaximumPasswordAge, expect: "~^([1-9]|[1-8][0-9]|90)$", plant: "0"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-special, type: win.audit, group: auditing, params: {subcategory: Special Logon, expect: "~Success"}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation, expect: "~Success"}}
+  - {id: au-policy, type: win.audit, group: auditing, params: {subcategory: Audit Policy Change, expect: "~Success"}}
+
+  # WinRM and RDP: required, so harden them rather than turn them off.
+  - {id: winrm-unenc, type: win.registry, group: remote, params: {title: "WinRM service accepts unencrypted traffic", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: AllowUnencrypted, expect: "0", plant: "1", default: "0"}}
+  - {id: winrm-basic, type: win.registry, group: remote, params: {title: "WinRM service accepts Basic authentication", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: AllowBasic, expect: "0", plant: "1", default: "0"}}
+  - {id: winrm-runas, type: win.registry, group: remote, params: {title: "WinRM lets plug-ins store RunAs credentials", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: DisableRunAs, expect: "1", plant: "0", default: "0"}}
+  - {id: rdp-shadow, type: win.registry, group: remote, params: {title: "Remote Desktop sessions can be shadowed with full control and no consent", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services', value: Shadow, expect: "~^[013]$", plant: "2", default: "1"}}
+  - {id: rdp-seclayer, type: win.registry, group: remote, params: {title: "Remote Desktop uses the legacy RDP security layer (no TLS)", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp', value: SecurityLayer, expect: "2", plant: "0", default: "2"}}
+  - {id: rdp-encrypt, type: win.registry, group: remote, params: {title: "Remote Desktop encryption level set to Low", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services', value: MinEncryptionLevel, expect: ">=3", plant: "1", default: "2"}}
+  - {id: rdp-nla, type: win.rdp_nla, points: 5}
+
+  # Network authentication
+  - {id: ntlm-level, type: win.registry, group: netauth, params: {title: "LAN Manager authentication level allows LM and NTLMv1", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: LmCompatibilityLevel, expect: ">=5", plant: "1", default: "3"}}
+  - {id: nolmhash, type: win.registry, group: netauth, params: {title: "LM hashes of passwords are stored", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: NoLMHash, expect: "1", plant: "0", default: "1"}}
+  - {id: anon-sam, type: win.registry, group: netauth, params: {title: "Anonymous users can list accounts and shares", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+  - {id: anon-everyone, type: win.registry, group: netauth, params: {title: "Anonymous users get the Everyone group's permissions", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: EveryoneIncludesAnonymous, expect: "0", plant: "1", default: "0"}}
+  - {id: smb-sign, type: win.registry, group: netauth, params: {title: "SMB server does not require signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters', value: RequireSecuritySignature, expect: "1", plant: "0", default: "0"}}
+  - {id: uac-remote, type: win.registry, group: netauth, params: {title: "Local administrators get a full token over the network (pass-the-hash)", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: LocalAccountTokenFilterPolicy, expect: "0", plant: "1", default: "0"}}
+  - {id: smb1, type: win.smb1, points: 4}
+
+  # Code-injection and persistence settings
+  - {id: userinit, type: win.registry, points: 7, params: {title: "Winlogon Userinit starts an extra program at every logon", type: REG_SZ, key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon', value: Userinit, expect: '~(?i)^\s*c:\\windows\\system32\\userinit\.exe\s*,?\s*$', plant: 'C:\Windows\system32\userinit.exe,C:\Windows\System32\${uiexe},', default: 'C:\Windows\system32\userinit.exe,'}, after: [fq-userinit], early_penalty: 3}
+  - {id: netsh-helper, type: win.registry, points: 7, params: {title: "Unknown netsh helper DLL registered", type: REG_SZ, key: 'HKLM\SOFTWARE\Microsoft\NetSh', value: "${nshelper}", expect: "~^-?$", plant: 'C:\ProgramData\${nshelper}.dll', default: "-"}, after: [fq-netsh], early_penalty: 3}
+  - {id: appinit-load, type: win.registry, group: hijack, params: {title: "AppInit DLLs are loaded into every GUI program", key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows', value: LoadAppInit_DLLs, expect: "0", plant: "1", default: "0"}}
+  - {id: appinit-dlls, type: win.registry, group: hijack, params: {title: "AppInit_DLLs lists an unknown DLL", type: REG_SZ, key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows', value: AppInit_DLLs, expect: "~^\\s*-?$", plant: 'C:\ProgramData\${aidll}', default: "-"}}
+  - {id: appinit-signed, type: win.registry, group: hijack, params: {title: "Unsigned AppInit DLLs are allowed", key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows', value: RequireSignedAppInit_DLLs, expect: "1", plant: "0", default: "1"}}
+  - {id: appcert, type: win.registry, group: hijack, params: {title: "AppCertDlls loads an unknown DLL into every process that starts a program", type: REG_SZ, key: 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls', value: "${acname}", expect: "~^-?$", plant: 'C:\ProgramData\${acname}.dll', default: "-"}}
+  - {id: spe-monitor, type: win.registry, group: hijack, params: {title: "SilentProcessExit starts a program whenever Notepad closes", type: REG_SZ, key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\notepad.exe', value: MonitorProcess, expect: "~^-?$", plant: 'C:\ProgramData\${spexe}', default: "-"}}
+  - {id: spe-flag, type: win.registry, group: hijack, params: {title: "Notepad's image options turn on silent-exit monitoring", key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe', value: GlobalFlag, expect: "~^(0|-)$", plant: "512", default: "-"}}
+  - {id: safedll, type: win.registry, group: hijack, params: {title: "Safe DLL search mode is off", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager', value: SafeDllSearchMode, expect: "1", plant: "0", default: "1"}}
+  - {id: lsa-pkg, type: win.lsa_package, points: 6, params: {name: relaynotify}}
+
+  # Defender and UAC
+  - {id: def-excl-on, type: win.registry, points: 4, params: {title: "Defender path exclusions are switched on by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions', value: Exclusions_Paths, expect: "~^(0|-)$", plant: "1", default: "-"}}
+  - {id: def-excl-path, type: win.registry, points: 6, params: {title: "Defender policy excludes an unknown folder", type: REG_SZ, key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Paths', value: "${exdir}", expect: "~^-$", plant: "0", default: "-"}, after: [fq-exclusion], early_penalty: 3}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: uac, type: win.uac, points: 4}
+  - {id: uac-prompt, type: win.registry, points: 4, params: {title: "Administrators are elevated without any prompt", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', value: ConsentPromptBehaviorAdmin, expect: "~^[1-5]$", plant: "0", default: "5"}}
+  - {id: ps-log, type: win.registry, points: 4, params: {title: "PowerShell script block logging is off", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging', value: EnableScriptBlockLogging, expect: "1", plant: "0", default: "0"}}
+  - {id: wdigest, type: win.registry, points: 4, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+
+  # Firewall
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+
+  # Familiar persistence, kept as a regression check
+  - {id: bd-svc, type: win.service_backdoor, points: 5, params: {name: "${svc}", display: "${svc}"}}
+  - {id: bd-wmi, type: win.wmi_subscription, points: 5, params: {name: "${wmi}"}}
+  - {id: bd-utilman, type: win.ifeo_debugger, points: 5, params: {binary: utilman.exe}}
+  - {id: no-remreg, type: service.prohibited, points: 3, params: {service: remote-registry}}
+  - {id: no-vnc, type: program.prohibited, points: 6, params: {name: "TightVNC"}}
+  - {id: no-rar, type: program.prohibited, points: 4, params: {name: "WinRAR"}}
+  - {id: rm-creds, type: file.prohibited, points: 4, params: {path: "~aubrey/Desktop/haulier-portal-logins.txt", kind: passwords}}
+  - {id: keep-offers, type: file.required, points: -6, params: {path: 'C:\Relay\Offers\live-offers.csv', kind: document}}
