@@ -402,6 +402,7 @@ var adAccountText = map[string][2]string{
 	"never_expires": {"has a password that expires", "Active Directory Users and Computers → the user → Account → untick \"Password never expires\" (`Set-ADUser <user> -PasswordNeverExpires $false`)."},
 	"not_required":  {"must have a password", "`Set-ADUser <user> -PasswordNotRequired $false` (the flag lets the account have an empty password)."},
 	"reversible":    {"password is not stored with reversible encryption", "Active Directory Users and Computers → the user → Account → untick \"Store password using reversible encryption\", then set a new password."},
+	"delegation":    {"is not trusted for unconstrained delegation", "Active Directory Users and Computers → the user → Delegation → \"Do not trust this user for delegation\" (`Set-ADAccountControl <user> -TrustedForDelegation $false`). Unconstrained delegation lets the account impersonate anyone who connects to it, including domain admins."},
 }
 
 func init() {
@@ -441,9 +442,9 @@ func init() {
 	})
 	check.Register(&check.Type{
 		Name: "win.ad_account", Category: "Accounts", OS: windows,
-		Summary: "Domain controller: an Active Directory account has a dangerous flag (no Kerberos pre-authentication = AS-REP roastable, password never expires, password not required, reversible encryption); scored when the flag is cleared.",
+		Summary: "Domain controller: an Active Directory account has a dangerous flag (no Kerberos pre-authentication = AS-REP roastable, password never expires, password not required, reversible encryption, trusted for unconstrained delegation); scored when the flag is cleared.",
 		Params: []check.Param{str("user", "Account.", true),
-			{Name: "setting", Kind: "enum", Enum: []string{"no_preauth", "never_expires", "not_required", "reversible"}, Required: true, Help: "Which flag to set."}},
+			{Name: "setting", Kind: "enum", Enum: []string{"no_preauth", "never_expires", "not_required", "reversible", "delegation"}, Required: true, Help: "Which flag to set."}},
 		Validate: needDomain,
 		New: func(p P, f *Facts) check.Module {
 			u, s := p.Str("user"), p.Str("setting")
@@ -453,6 +454,46 @@ func init() {
 		Fixtures: []check.Fixture{{Name: "preauth", FakeOnly: true, Facts: dcFacts, Params: P{"user": "kestrel", "setting": "no_preauth"},
 			Setup: func(h host.Host) error { return h.PolicySet("aduac", "kestrel:no_preauth", "False") },
 			Fix:   func(h host.Host) error { return h.PolicySet("aduac", "kestrel:no_preauth", "False") }}},
+	})
+	check.Register(&check.Type{
+		Name: "win.ad_spn", Category: "Accounts", OS: windows,
+		Summary: "Domain controller: an ordinary user account carries a service principal name, so any domain user can request a ticket for it and crack its password offline (Kerberoasting); scored when the SPN is removed.",
+		Params:  []check.Param{str("user", "Account.", true), str("spn", "Service principal name, e.g. MSSQLSvc/db01.corp.local:1433.", true)},
+		Validate: func(p P, f *Facts) []string {
+			errs := needDomain(p, f)
+			if !strings.Contains(p.Str("spn"), "/") || strings.ContainsAny(p.Str("spn"), "'\"") {
+				errs = append(errs, "spn must look like service/host[:port] and contain no quotes")
+			}
+			return errs
+		},
+		New: func(p P, f *Facts) check.Module {
+			u, spn := p.Str("user"), p.Str("spn")
+			return &polModule{title: u + " no longer has the service principal name " + spn + " (not Kerberoastable)",
+				fix:    "`setspn -L " + u + "` lists it; remove it with `setspn -D " + spn + " " + u + "` (or Set-ADUser " + u + " -ServicePrincipalNames @{Remove='" + spn + "'}). A user account with an SPN and a weak password can be cracked offline by any domain user.",
+				dedupe: "adspn:" + strings.ToLower(u) + ":" + strings.ToLower(spn), domain: "adspn", key: u + ":" + spn, expect: "False", plant: "True", def: "False"}
+		},
+		Fixtures: []check.Fixture{{Name: "setspn", FakeOnly: true, Facts: dcFacts, Params: P{"user": "kestrel", "spn": "MSSQLSvc/db01.corp.example:1433"},
+			Setup: func(h host.Host) error {
+				return h.PolicySet("adspn", "kestrel:MSSQLSvc/db01.corp.example:1433", "False")
+			},
+			Fix: func(h host.Host) error {
+				return h.PolicySet("adspn", "kestrel:MSSQLSvc/db01.corp.example:1433", "False")
+			}}},
+	})
+	check.Register(&check.Type{
+		Name: "win.ad_adminsdholder", Category: "Accounts", OS: windows,
+		Summary:  "Domain controller: an ordinary user has Full Control of the AdminSDHolder object, which Windows copies onto every protected admin account and group every hour (a hidden route back to Domain Admin); scored when the entry is gone.",
+		Params:   []check.Param{str("user", "Account given Full Control.", true)},
+		Validate: needDomain,
+		New: func(p P, f *Facts) check.Module {
+			u := p.Str("user")
+			return &polModule{title: u + " no longer has rights on AdminSDHolder",
+				fix:    "Active Directory Users and Computers → View → Advanced Features → System → AdminSDHolder → Properties → Security: remove " + u + " (or `dsacls \"CN=AdminSDHolder,CN=System,<domain DN>\" /R <DOMAIN>\\" + u + "`). Then check the protected groups' own permissions, because SDProp has already copied the entry there.",
+				dedupe: "adminsdholder:" + strings.ToLower(u), domain: "adminsdholder", key: u, expect: "False", plant: "True", def: "False"}
+		},
+		Fixtures: []check.Fixture{{Name: "acl", FakeOnly: true, Facts: dcFacts, Params: P{"user": "kestrel"},
+			Setup: func(h host.Host) error { return h.PolicySet("adminsdholder", "kestrel", "False") },
+			Fix:   func(h host.Host) error { return h.PolicySet("adminsdholder", "kestrel", "False") }}},
 	})
 	check.Register(&check.Type{
 		Name: "win.dns_zone_transfer", Category: "Service hardening", OS: windows,

@@ -107,11 +107,26 @@ The (you) account must stay usable: present, enabled and an administrator. Its p
 
 ### `win.ad_account`
 
-Domain controller: an Active Directory account has a dangerous flag (no Kerberos pre-authentication = AS-REP roastable, password never expires, password not required, reversible encryption); scored when the flag is cleared.
+Domain controller: an Active Directory account has a dangerous flag (no Kerberos pre-authentication = AS-REP roastable, password never expires, password not required, reversible encryption, trusted for unconstrained delegation); scored when the flag is cleared.
 
 - Kind: scored · OS: windows
 - `user` (string, required): Account.
-- `setting` (enum, required): Which flag to set. One of: `no_preauth`, `never_expires`, `not_required`, `reversible`.
+- `setting` (enum, required): Which flag to set. One of: `no_preauth`, `never_expires`, `not_required`, `reversible`, `delegation`.
+
+### `win.ad_adminsdholder`
+
+Domain controller: an ordinary user has Full Control of the AdminSDHolder object, which Windows copies onto every protected admin account and group every hour (a hidden route back to Domain Admin); scored when the entry is gone.
+
+- Kind: scored · OS: windows
+- `user` (string, required): Account given Full Control.
+
+### `win.ad_spn`
+
+Domain controller: an ordinary user account carries a service principal name, so any domain user can request a ticket for it and crack its password offline (Kerberoasting); scored when the SPN is removed.
+
+- Kind: scored · OS: windows
+- `user` (string, required): Account.
+- `spn` (string, required): Service principal name, e.g. MSSQLSvc/db01.corp.local:1433.
 
 ### `win.autologon`
 
@@ -272,6 +287,18 @@ An ordinary program (find, nano, vim, python…) has the SUID or SGID bit, letti
 
 ## Forensics
 
+### `forensics.ads`
+
+Plants an ordinary-looking file whose NTFS alternate data stream holds a message, and asks what the hidden message says.
+
+- Kind: scored · OS: windows
+- `number` (int): Question number (assigned automatically in file order when omitted).
+- `secret` (string, required): The hidden message (use a ${var} so it follows the seed).
+- `path` (string, required): The cover file, e.g. ~user/Documents/notes.txt.
+- `stream` (string): Name of the alternate data stream. Default: `notes`.
+- `cover` (text): Visible content of the cover file. Default: `Nothing to see here.
+`.
+
 ### `forensics.base64`
 
 Plants a file holding a base64-encoded message and asks what it says.
@@ -280,6 +307,19 @@ Plants a file holding a base64-encoded message and asks what it says.
 - `number` (int): Question number (assigned automatically in file order when omitted).
 - `secret` (string, required): The message to hide (use a ${var} so it follows the seed).
 - `path` (string): Where to plant the encoded file. Default: `~/Documents/handoff-note.txt`.
+
+### `forensics.eventlog`
+
+Writes one entry to the Application event log and asks a question answered by its text (use ${vars} so it follows the seed).
+
+- Kind: scored · OS: windows
+- `number` (int): Question number (assigned automatically in file order when omitted).
+- `question` (text, required): Question text; say which log, source or event ID to look at.
+- `answers` (list, required): Accepted answers.
+- `message` (string, required): Text of the event; it must contain the answer.
+- `source` (string): Event source name. Default: `Application Error Reporting`.
+- `id` (int): Event ID (1-1000). Default: `411`.
+- `level` (enum): Event level. One of: `information`, `warning`, `error`. Default: `warning`.
 
 ### `forensics.question`
 
@@ -570,6 +610,13 @@ A SYSTEM scheduled task starts a PowerShell script at boot that listens on a TCP
 - `port` (int): TCP port the inert listener binds (use a ${var} so a forensics question can ask for it). Default: `4444`.
 - `name` (string): Scheduled task name; the script is C:\ProgramData\<name>.ps1. Default: `NetAdapterHealthCheck`.
 
+### `win.ps_profile`
+
+A machine-wide PowerShell profile (profile.ps1 in the PowerShell folder) runs in every session, an admin's included; scored when it is gone or no longer references the planted script. (Inert stand-in.)
+
+- Kind: scored · OS: windows
+- `name` (string): Name the profile mentions (C:\ProgramData\<name>.ps1). Default: `SessionTelemetry`.
+
 ### `win.renamed_tool`
 
 A program disguised with a Windows-looking name sits in C:\Windows\System32 and is started by an HKLM Run value or a scheduled task; scored when the file and its launcher are both removed. (Inert stand-in.)
@@ -577,6 +624,14 @@ A program disguised with a Windows-looking name sits in C:\Windows\System32 and 
 - Kind: scored · OS: windows
 - `name` (string): File name in System32 (must end in .exe). Default: `nvhostsvc.exe`.
 - `via` (enum): Launcher: an HKLM Run value or a SYSTEM logon scheduled task (named like the file without .exe). One of: `run_key`, `task`. Default: `run_key`.
+
+### `win.root_cert`
+
+An unknown self-signed certificate authority is in the machine's Trusted Root store; scored when it is removed.
+
+- Kind: scored · OS: windows
+- `cn` (string, required): Certificate common name (use a ${var}).
+- `org` (string): Organization in the subject. Default: `Network Inspection Services`.
 
 ### `win.run_key`
 
@@ -600,6 +655,17 @@ An unknown auto-start Windows service runs a script from C:\ProgramData; scored 
 - `name` (string): Service name (no spaces). Default: `WinUpdateHelper`.
 - `display` (string): Display name. Default: `Windows Update Helper Service`.
 
+### `win.service_permissions`
+
+A third-party service's permissions let Everyone (or Users) reconfigure it, so any user can make it run their own program as SYSTEM; scored when no broad group holds change rights and the service still exists.
+
+- Kind: scored · OS: windows
+- `name` (string, required): Service name (no spaces).
+- `display` (string, required): Display name.
+- `dir` (string, required): Folder under C:\Program Files (should contain a space, e.g. "Kestrel Relay\Agent").
+- `exe` (string): Executable name. Default: `agent.exe`.
+- `who` (enum): Who gets full control: WD Everyone, AU Authenticated Users, BU Users, IU Interactive. One of: `WD`, `AU`, `BU`, `IU`. Default: `WD`.
+
 ### `win.share`
 
 A folder is shared with Everyone: Full Control; scored when the share is removed.
@@ -614,6 +680,16 @@ A script in the all-users Startup folder runs at every logon; scored when it is 
 
 - Kind: scored · OS: windows
 - `name` (string): File name. Default: `sync-helper.cmd`.
+
+### `win.unquoted_service_path`
+
+A third-party service's path contains spaces and has no quotes (a classic privilege-escalation hole); scored when the path is quoted and the service still exists.
+
+- Kind: scored · OS: windows
+- `name` (string, required): Service name (no spaces).
+- `display` (string, required): Display name.
+- `dir` (string, required): Folder under C:\Program Files (should contain a space, e.g. "Kestrel Relay\Agent").
+- `exe` (string): Executable name. Default: `agent.exe`.
 
 ### `win.wmi_subscription`
 

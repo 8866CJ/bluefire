@@ -1,6 +1,11 @@
 package host
 
-import "strings"
+import (
+	"crypto/sha1"
+	"crypto/x509"
+	"encoding/hex"
+	"strings"
+)
 
 // NewFakeWindows returns a fake Windows 10/11 or Server machine.
 func NewFakeWindows(server bool) *Fake {
@@ -38,15 +43,16 @@ func NewFakeWindows(server bool) *Fake {
 	f.PolicySet("iis", "ftpAnonymous", "false")
 	f.pkgs["mozilla firefox"] = "1.0"
 	ok := func(*Fake, []string) (string, int) { return "", 0 }
-	for _, c := range []string{"msg.exe", "wevtutil.exe"} {
+	for _, c := range []string{"msg.exe", "wevtutil.exe", "eventcreate.exe"} {
 		f.Cmds[c] = ok
 	}
 	f.Cmds["sc.exe"] = fakeSC
 	f.Cmds["reg.exe"] = fakeReg
+	f.Cmds["certutil.exe"] = fakeCertutil
 	return f
 }
 
-// fakeSC understands `sc.exe create <name> binPath= .. start= .. [DisplayName= ..]` and `sc.exe delete <name>`.
+// fakeSC understands `sc.exe create <name> binPath= .. start= .. [DisplayName= ..]`, `sc.exe delete <name>` and sdset/sdshow.
 func fakeSC(f *Fake, a []string) (string, int) {
 	if len(a) < 2 {
 		return "", 0
@@ -74,6 +80,20 @@ func fakeSC(f *Fake, a []string) (string, int) {
 			return "[SC] OpenService FAILED 1060", 1060
 		}
 		delete(f.svcs, k)
+		f.RegDel(`HKLM\SYSTEM\CurrentControlSet\Services\`+a[1]+`\Security`, "")
+	case "sdset": // the DACL is kept where a real service keeps its descriptor
+		if _, ok := f.svcs[k]; !ok || len(a) < 3 {
+			return "[SC] OpenService FAILED 1060", 1060
+		}
+		f.RegSet(`HKLM\SYSTEM\CurrentControlSet\Services\`+a[1]+`\Security`, "Security", "REG_SZ", a[2])
+	case "sdshow":
+		if _, ok := f.svcs[k]; !ok {
+			return "[SC] OpenService FAILED 1060", 1060
+		}
+		if v, ok, _ := f.RegGet(`HKLM\SYSTEM\CurrentControlSet\Services\`+a[1]+`\Security`, "Security"); ok {
+			return "\r\n" + v + "\r\n", 0
+		}
+		return "\r\nD:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)\r\n", 0
 	}
 	return "", 0
 }
@@ -90,4 +110,48 @@ func fakeReg(f *Fake, a []string) (string, int) {
 		return "", 1
 	}
 	return "", 0
+}
+
+const fakeRootStore = `HKLM\SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates\`
+
+// fakeCertutil understands `certutil [-f] -addstore Root <file.cer>` and
+// `certutil -delstore Root <thumbprint or common name>`, keeping the store
+// where Windows does: one registry key per thumbprint.
+func fakeCertutil(f *Fake, a []string) (string, int) {
+	if len(a) > 0 && a[0] == "-f" {
+		a = a[1:]
+	}
+	if len(a) < 3 || !strings.EqualFold(a[1], "Root") {
+		return "usage", 1
+	}
+	switch strings.ToLower(a[0]) {
+	case "-addstore":
+		b, err := f.ReadFile(a[2])
+		if err != nil {
+			return "file not found", 2
+		}
+		c, err := x509.ParseCertificate(b)
+		if err != nil {
+			return "bad certificate", 1
+		}
+		sum := sha1.Sum(b)
+		t := strings.ToUpper(hex.EncodeToString(sum[:]))
+		f.RegSet(fakeRootStore+t, "Blob", "REG_BINARY", hex.EncodeToString(b))
+		f.RegSet(fakeRootStore+t, "CN", "REG_SZ", c.Subject.CommonName)
+		return "", 0
+	case "-delstore":
+		for k, v := range f.reg {
+			key, name, _ := strings.Cut(k, "\x00")
+			if !strings.HasPrefix(key, strings.ToLower(fakeRootStore)) {
+				continue
+			}
+			t := key[len(fakeRootStore):]
+			if strings.EqualFold(t, a[2]) || (name == "cn" && strings.EqualFold(v, a[2])) {
+				f.RegDel(fakeRootStore+t, "")
+				return "", 0
+			}
+		}
+		return "not found", 1
+	}
+	return "usage", 1
 }

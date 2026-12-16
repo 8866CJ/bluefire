@@ -188,4 +188,10 @@ secedit.exe /configure /db "$t.sdb" /cfg "$t.inf" /areas USER_RIGHTS /quiet | Ou
 }
 
 var adFlags = map[string]string{"no_preauth": "DoesNotRequirePreAuth", "never_expires": "PasswordNeverExpires",
-	"not_required": "PasswordNotRequired", "reversible": "AllowReversiblePasswordEncryption"}
+	"not_required": "PasswordNotRequired", "reversible": "AllowReversiblePasswordEncryption", "delegation": "TrustedForDelegation"}
+
+// adminSDHolderPS sets $d (the AdminSDHolder object's AD: path) and $n (DOMAIN\user) for user u.
+func adminSDHolderPS(u string) string {
+	return "Import-Module ActiveDirectory; $dom = Get-ADDomain; $d = 'AD:\\CN=AdminSDHolder,CN=System,' + $dom.DistinguishedName; " +
+		"$n = $dom.NetBIOSName + '\\' + " + psq(u) + "; "
+}

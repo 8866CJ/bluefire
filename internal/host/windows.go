@@ -717,6 +717,13 @@ func (w *Windows) PolicyGet(domain, key string) (string, error) {
 			return "", fmt.Errorf("unknown account flag %s", flag)
 		}
 		return w.ps("[string](Get-ADUser " + psq(u) + " -Properties " + prop + ")." + prop)
+	case "adspn": // key is user:spn; "True" while the account carries that service principal name
+		u, spn, _ := strings.Cut(key, ":")
+		out, err := w.ps("[string](@((Get-ADUser " + psq(u) + " -Properties ServicePrincipalName).ServicePrincipalName) -contains " + psq(spn) + ")")
+		return strings.TrimSpace(out), err
+	case "adminsdholder": // key is a user; "True" while an Allow ACE for them is on AdminSDHolder
+		out, err := w.ps(adminSDHolderPS(key) + "[string]([bool]@((Get-Acl $d).Access | Where-Object { $_.IdentityReference.Value -eq $n -and $_.AccessControlType -eq 'Allow' }).Count)")
+		return strings.TrimSpace(out), err
 	case "dnsxfer": // key is a DNS zone; the value is who may transfer it (NoTransfer, TransferAnyServer ...)
 		return w.ps("[string](Get-DnsServerZone -Name " + psq(key) + ").SecureSecondaries")
 	case "bcd": // key is a boot setting of the current entry (nx); absent = Windows' default
@@ -877,6 +884,23 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 			return fmt.Errorf("unknown account flag %s", flag)
 		}
 		_, err := w.ps("Set-ADAccountControl -Identity " + psq(u) + " -" + prop + " $" + strings.ToLower(strconv.FormatBool(strings.EqualFold(value, "true"))))
+		return err
+	case "adspn":
+		u, spn, _ := strings.Cut(key, ":")
+		op := "Remove"
+		if strings.EqualFold(value, "true") {
+			op = "Add"
+		}
+		_, err := w.ps("Set-ADUser " + psq(u) + " -ServicePrincipalNames @{" + op + "=" + psq(spn) + "}")
+		return err
+	case "adminsdholder":
+		script := adminSDHolderPS(key) + "$acl = Get-Acl $d; "
+		if strings.EqualFold(value, "true") {
+			script += "$r = New-Object System.DirectoryServices.ActiveDirectoryAccessRule((Get-ADUser " + psq(key) + ").SID, 'GenericAll', 'Allow'); $acl.AddAccessRule($r); "
+		} else {
+			script += "@($acl.Access | Where-Object { $_.IdentityReference.Value -eq $n }) | ForEach-Object { [void]$acl.RemoveAccessRule($_) }; "
+		}
+		_, err := w.ps(script + "Set-Acl -Path $d -AclObject $acl")
 		return err
 	case "dnsxfer":
 		_, err := w.ps("Set-DnsServerPrimaryZone -Name " + psq(key) + " -SecureSecondaries " + strings.Map(alnum, value))

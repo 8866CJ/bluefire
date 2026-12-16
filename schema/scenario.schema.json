@@ -479,7 +479,8 @@
                       "no_preauth",
                       "never_expires",
                       "not_required",
-                      "reversible"
+                      "reversible",
+                      "delegation"
                     ],
                     "type": "string"
                   },
@@ -496,6 +497,78 @@
                 "required": [
                   "user",
                   "setting"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.ad_adminsdholder"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "user": {
+                    "description": "Account given Full Control.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.ad_spn"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "spn": {
+                    "description": "Service principal name, e.g. MSSQLSvc/db01.corp.local:1433.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "user": {
+                    "description": "Account.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "user",
+                  "spn"
                 ],
                 "type": "object"
               }
@@ -1266,6 +1339,71 @@
           "if": {
             "properties": {
               "type": {
+                "const": "forensics.ads"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "cover": {
+                    "default": "Nothing to see here.\r\n",
+                    "description": "Visible content of the cover file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "number": {
+                    "description": "Question number (assigned automatically in file order when omitted).",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "The cover file, e.g. ~user/Documents/notes.txt.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "secret": {
+                    "description": "The hidden message (use a ${var} so it follows the seed).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "stream": {
+                    "default": "notes",
+                    "description": "Name of the alternate data stream.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "secret",
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "forensics.base64"
               }
             }
@@ -1301,6 +1439,87 @@
                 },
                 "required": [
                   "secret"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "forensics.eventlog"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "answers": {
+                    "description": "Accepted answers.",
+                    "items": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "type": "array"
+                  },
+                  "id": {
+                    "default": 411,
+                    "description": "Event ID (1-1000).",
+                    "type": "integer"
+                  },
+                  "level": {
+                    "default": "warning",
+                    "description": "Event level.",
+                    "enum": [
+                      "information",
+                      "warning",
+                      "error"
+                    ],
+                    "type": "string"
+                  },
+                  "message": {
+                    "description": "Text of the event; it must contain the answer.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "number": {
+                    "description": "Question number (assigned automatically in file order when omitted).",
+                    "type": "integer"
+                  },
+                  "question": {
+                    "description": "Question text; say which log, source or event ID to look at.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "source": {
+                    "default": "Application Error Reporting",
+                    "description": "Event source name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "question",
+                  "answers",
+                  "message"
                 ],
                 "type": "object"
               }
@@ -2591,6 +2810,35 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.ps_profile"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "default": "SessionTelemetry",
+                    "description": "Name the profile mentions (C:\\ProgramData\\\u003cname\u003e.ps1).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "win.renamed_tool"
               }
             }
@@ -2620,6 +2868,47 @@
                     "type": "string"
                   }
                 },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.root_cert"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "cn": {
+                    "description": "Certificate common name (use a ${var}).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "org": {
+                    "default": "Network Inspection Services",
+                    "description": "Organization in the subject.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "cn"
+                ],
                 "type": "object"
               }
             }
@@ -2726,6 +3015,78 @@
           "if": {
             "properties": {
               "type": {
+                "const": "win.service_permissions"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "dir": {
+                    "description": "Folder under C:\\Program Files (should contain a space, e.g. \"Kestrel Relay\\Agent\").",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "display": {
+                    "description": "Display name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "exe": {
+                    "default": "agent.exe",
+                    "description": "Executable name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "Service name (no spaces).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "who": {
+                    "default": "WD",
+                    "description": "Who gets full control: WD Everyone, AU Authenticated Users, BU Users, IU Interactive.",
+                    "enum": [
+                      "WD",
+                      "AU",
+                      "BU",
+                      "IU"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "display",
+                  "dir"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "win.share"
               }
             }
@@ -2787,6 +3148,67 @@
                     ]
                   }
                 },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "win.unquoted_service_path"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "dir": {
+                    "description": "Folder under C:\\Program Files (should contain a space, e.g. \"Kestrel Relay\\Agent\").",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "display": {
+                    "description": "Display name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "exe": {
+                    "default": "agent.exe",
+                    "description": "Executable name.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "name": {
+                    "description": "Service name (no spaces).",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "display",
+                  "dir"
+                ],
                 "type": "object"
               }
             }
@@ -4293,6 +4715,8 @@
             "user.weak_password",
             "user.you",
             "win.ad_account",
+            "win.ad_adminsdholder",
+            "win.ad_spn",
             "win.autologon",
             "win.group_member",
             "win.chrome_setting",
@@ -4311,7 +4735,9 @@
             "file.required",
             "sudoers.rule",
             "suid.unauthorized",
+            "forensics.ads",
             "forensics.base64",
+            "forensics.eventlog",
             "forensics.question",
             "forensics.sha256",
             "bsd.kld_module",
@@ -4350,12 +4776,16 @@
             "win.acl",
             "win.ifeo_debugger",
             "win.listener",
+            "win.ps_profile",
             "win.renamed_tool",
+            "win.root_cert",
             "win.run_key",
             "win.scheduled_task",
             "win.service_backdoor",
+            "win.service_permissions",
             "win.share",
             "win.startup_file",
+            "win.unquoted_service_path",
             "win.wmi_subscription",
             "policy.login_defs",
             "policy.pam_faillock",
