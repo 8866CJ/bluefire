@@ -125,10 +125,16 @@ function Start-PveStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   $pw = Get-PveStudentPassword
   Invoke-PveGuest $Id @"
 `$ErrorActionPreference = 'Continue'   # schtasks warns on stderr ("/ST is earlier than current time"); that is not a failure
+# A hardening run sets Lsa DisableDomainCreds=1 ("do not store passwords"), and then a task cannot keep the student's
+# password: a second run on the same VM failed with "cannot find the file". Lower it while the task starts, then restore.
+`$lsa = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'; `$ddc = (Get-ItemProperty `$lsa -ErrorAction SilentlyContinue).DisableDomainCreds
+if (`$ddc) { Set-ItemProperty `$lsa DisableDomainCreds 0 }
 schtasks.exe /create /tn bf-loop-$Tag /ru $TplUser /rp '$pw' /rl highest /sc once /st 00:00 /f /tr 'cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $d\$Tag.ps1 <NUL' 2>&1 | Out-Null
-`$r = schtasks.exe /run /tn bf-loop-$Tag 2>&1; if (`$LASTEXITCODE) { throw `"schtasks /run: `$r`" }
-Start-Sleep 3
-schtasks.exe /delete /tn bf-loop-$Tag /f | Out-Null
+`$r = schtasks.exe /run /tn bf-loop-$Tag 2>&1; `$failed = `$LASTEXITCODE
+if (-not `$failed) { Start-Sleep 3 }
+schtasks.exe /delete /tn bf-loop-$Tag /f 2>&1 | Out-Null
+if (`$ddc) { Set-ItemProperty `$lsa DisableDomainCreds `$ddc }
+if (`$failed) { throw `"schtasks /run: `$r`" }
 "@ | Out-Null
 }
 function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
