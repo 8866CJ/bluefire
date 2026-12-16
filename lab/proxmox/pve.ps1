@@ -297,10 +297,14 @@ function Complete-PvePracticeVm([string]$Name, [int]$TimeoutMinutes = 90) {
     # <NETBIOS>\student with the template password. The password goes in a file the script reads and deletes at once:
     # never on a command line, in the build log or in the transcript.
     if ($p -and $p.role -ge 4 -and -not $v.dcRelaunch -and -not $p.running -and -not $p.building) {
+      # A new file name each try: an agent file-open that timed out on the host can stay open in the guest, and that
+      # file can then never be opened again ("being used by another process"; a DC build retried 56 times).
+      $pf = "C:\Windows\Temp\bf-relaunch-$([guid]::NewGuid().ToString('n').Substring(0, 8)).txt"
       try {
-        Write-PveGuestFile $id 'C:\Windows\Temp\bf-relaunch.txt' (Get-PveStudentPassword)
-        $r = Invoke-PveGuest $id @'
-$f = 'C:\Windows\Temp\bf-relaunch.txt'; $pw = (Get-Content -LiteralPath $f -Raw).Trim(); Remove-Item -LiteralPath $f -Force
+        Write-PveGuestFile $id $pf (Get-PveStudentPassword)
+        $r = Invoke-PveGuest $id (@'
+$f = '__PF__'; $pw = (Get-Content -LiteralPath $f -Raw).Trim(); Remove-Item -LiteralPath $f -Force
+Remove-Item C:\Windows\Temp\bf-relaunch*.txt -Force -ErrorAction SilentlyContinue   # earlier tries' files
 try {
   $dom = Get-ADDomain; $nb = $dom.NetBIOSName
   # The build edits the domain's GPOs (CN=Policies): built-in Administrators may not, Domain Admins may. On a real
@@ -312,11 +316,11 @@ try {
   $t = Get-ScheduledTask -TaskName bf-launch
   "student in $($da.Name); bf-launch now runs as $($t.Principal.UserId) ($($t.Principal.RunLevel)), state $($t.State)"
 } finally { $pw = $null }
-'@ 120
+'@ -replace '__PF__', $pf) 120
         $v.dcRelaunch = (Get-Date).ToString('s'); Save-PveVm $v
         Write-Host "$Name : domain controller promoted - $r"
       } catch {
-        try { Invoke-PveGuest $id "Remove-Item -LiteralPath 'C:\Windows\Temp\bf-relaunch.txt' -Force -ErrorAction SilentlyContinue" 60 | Out-Null } catch { }
+        try { Invoke-PveGuest $id "Remove-Item C:\Windows\Temp\bf-relaunch*.txt -Force -ErrorAction SilentlyContinue" 60 | Out-Null } catch { }
         Write-Host "$Name : bf-launch re-registration after promotion failed (will retry): $_"
       }
     }
