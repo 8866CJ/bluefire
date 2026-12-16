@@ -3,11 +3,13 @@
 #   $env:DASH_URL                                   default https://dash.atlhosting.com/api/ingest/bluefire
 #   & .\lab\proxmox\push.ps1 [-Once] [-DryRun]      -Once: one push and exit; -DryRun: print the JSON, send nothing
 # The Proxmox API token stays in the environment (pvel.ps1 reads it); it is never part of the payload.
-param([switch]$Once, [switch]$DryRun)
+param([switch]$Once, [switch]$DryRun, [switch]$NoGuest)   # -NoGuest: no guest-agent exec (read-only token; see snapshot.ps1)
 if ($PSVersionTable.PSVersion.Major -lt 7) { & pwsh.exe -NoProfile -File $PSCommandPath @args; exit $LASTEXITCODE }
 . (Join-Path $PSScriptRoot 'snapshot.ps1')
 $ErrorActionPreference = 'Continue'
 $Url = if ($env:DASH_URL) { $env:DASH_URL } else { 'https://dash.atlhosting.com/api/ingest/bluefire' }
+# Pinned: the snapshot only ever goes to the dashboard, whatever DASH_URL says.
+if (-not $Url.StartsWith('https://dash.atlhosting.com/')) { Write-Host "push.ps1: refusing DASH_URL $Url (only https://dash.atlhosting.com/ is allowed)"; exit 1 }
 if (-not $DryRun -and (-not $env:DASH_ACCESS_ID -or -not $env:DASH_ACCESS_SECRET)) {
   Write-Host 'push.ps1: set DASH_ACCESS_ID and DASH_ACCESS_SECRET (the Cloudflare Access service token for the dashboard), then run again.'; exit 1
 }
@@ -16,7 +18,7 @@ $PveRetries = 2   # Tailscale down: report it on the next push instead of blocki
 
 while ($true) {
   $t0 = Get-Date
-  $s = Get-BfLabSnapshot
+  $s = Get-BfLabSnapshot -NoGuest:$NoGuest
   # Per-VM Proxmox snapshots (name + snaptime); 'current' is the live state, not a snapshot.
   foreach ($v in $s.vms) {
     $v.snapshots = @()

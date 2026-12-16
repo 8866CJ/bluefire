@@ -8,7 +8,7 @@ $LabDir   = Split-Path $LocalDir
 $RepoDir  = Split-Path $LabDir
 # BF_VMROOT wins; else D:\BluefireVMs on Windows when D: exists (Join-Path throws on a missing drive), else ~/BluefireVMs.
 $VmRoot   = if ($env:BF_VMROOT) { $env:BF_VMROOT } elseif ($IsWindows -and (Test-Path 'D:\')) { 'D:\BluefireVMs' } else { Join-Path $HOME 'BluefireVMs' }
-$IsoDir   = Join-Path $VmRoot 'iso'; if (-not $IsWindows) { New-Item -ItemType Directory -Force $IsoDir | Out-Null }
+$IsoDir   = Join-Path $VmRoot 'iso'   # created on first use (New-IsoFromFolder), so loading this file writes nothing
 $BfExe    = if ($IsWindows) { "$RepoDir\dist\windows\bluefire.exe" } else { Join-Path $RepoDir 'dist/linux/bluefire' }   # the bluefire CLI that runs on this host
 $VmwDir   = 'C:\Program Files\VMware\VMware Workstation'
 $Vmrun    = "$VmwDir\vmrun.exe"
@@ -67,6 +67,7 @@ function Wait-GuestTools([string]$Vmx, [int]$Minutes = 15) {
   $false
 }
 function New-IsoFromFolder([string]$Dir, [string]$Out, [string]$Label) {
+  New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
   if (-not $IsWindows) {
     $x = & xorriso -as mkisofs -iso-level 3 -J -joliet-long -R -V $Label -o $Out $Dir 2>&1
     if ($LASTEXITCODE) { throw "xorriso failed for $Out : $($x | Out-String)" }

@@ -69,7 +69,9 @@ PY
 # Shape (all plain values; see push.ps1 for what the web dashboard adds):
 #   as_of ISO time, error string|null, node {...}|null, pool {...}|null (first of pools), pools [ {...} per practice pool ], cluster { nodes[], vms[] (every visible VM, any pool), storages[] }, vms [ per-VM objects ], templates [ {id,name,running} ],
 #   results [ last 6 rows of results.ndjson ]
-function Get-BfLabSnapshot {
+function Get-BfLabSnapshot([switch]$NoGuest) {
+  # -NoGuest: never run the guest-agent probe (it is /agent/exec: a script as SYSTEM/root inside each practice VM, which
+  # needs VM.GuestAgent.Unrestricted). Use it with a read-only token; build/round/score fields then stay empty.
   $S = $script:BfSnapState; $now = Get-Date; $PveScript = $script:SnapPveScript
   $GuestProbe = $script:GuestProbe; $GuestProbeL = $script:GuestProbeL   # for the thread jobs' $using:
   $snap = [ordered]@{ as_of = $now.ToString('o'); error = $null; node = $null; pool = $null; pools = @(); cluster = $null; vms = @(); templates = @(); results = @() }
@@ -119,7 +121,7 @@ function Get-BfLabSnapshot {
         $o = Receive-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force; $S.jobs.Remove($id)
         if ($o) { try { $S.guest[$id] = "$o" | ConvertFrom-Json; $S.guestAt[$id] = $now } catch { } }
       }
-      if (-not $S.jobs.ContainsKey($id)) {
+      if (-not $NoGuest -and -not $S.jobs.ContainsKey($id)) {
         $S.jobs[$id] = if (Test-LinuxVm $r $vms[$id]) { Start-ThreadJob { . $using:PveScript; Invoke-PveGuestSh $using:id $using:GuestProbeL 25 } }
                        else { Start-ThreadJob { . $using:PveScript; Invoke-PveGuest $using:id $using:GuestProbe 25 } }
       }
@@ -184,6 +186,7 @@ function Get-BfLabSnapshot {
     foreach ($k in @($S.seen.Keys | Where-Object { -not $live[$_] })) { $S.seen[$k] | ConvertTo-Json -Compress -Depth 3 | Add-Content $Results; $S.seen.Remove($k) }
     $snap.vms = @($out | Sort-Object { $_.group }, { $_.name }); $snap.templates = @($tpls)
   }
-  $snap.results = @(Get-Content $Results -ErrorAction SilentlyContinue | Select-Object -Last 6 | ForEach-Object { $_ | ConvertFrom-Json })
+  # Scores only: misses (the missed checks and their descriptions) and seed are answer-key material and never leave this machine.
+  $snap.results = @(Get-Content $Results -ErrorAction SilentlyContinue | Select-Object -Last 6 | ForEach-Object { $_ | ConvertFrom-Json | Select-Object ts, name, scenario, score, points, penalties, max, found, scored, pct, roundSec, host })
   $snap
 }
