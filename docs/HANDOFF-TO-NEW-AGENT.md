@@ -16,8 +16,8 @@ something. The goal is a toolkit that scores close to 100% on images it has neve
 
 | Item | State |
 |---|---|
-| bluefire `main` (at `48c3cc0`) | engine, 29 scenarios (6 Linux/FreeBSD, 23 Windows), 121 check kinds, Windows/Linux/FreeBSD hosts, Proxmox pipeline for Windows and Linux/FreeBSD pools, builder UI, scoreboard. See [CHANGELOG.md](../CHANGELOG.md) |
-| bluefire branches `blind-1` and `blind-2` (no PRs; `blind-2` is at `9c7e879`, on top of `blind-1`, five more unplayed blind scenarios) | five scenarios written for blind testing: `winserver2022-harbour-hard`, `windows11-vellum-hard`, `debian12-larkspur-hard`, `mint21-ledger-hard`, `freebsd15-skyline-hard`, plus the engine support they need (extended-attribute store, DCSync right, GPO version bump). **Do not read their yaml if you will play them.** |
+| bluefire `main` (at `8643ac0`) | engine (with the answer-review page: answers only after the round is ended), 29 scenarios (6 Linux/FreeBSD, 23 Windows), 121 check kinds, Windows/Linux/FreeBSD hosts, Proxmox pipeline for Windows and Linux/FreeBSD pools, builder UI, scoreboard. See [CHANGELOG.md](../CHANGELOG.md) |
+| Blind scenarios: private repo `8866CJ/bluefire-blind` (branches `blind-1` at `b88830f`, `blind-2` at `8f72a7a` on top of `blind-1`, five more unplayed scenarios; removed from the public `IRIT-able/bluefire` on 2026-12-16) | five scenarios written for blind testing: `winserver2022-harbour-hard`, `windows11-vellum-hard`, `debian12-larkspur-hard`, `mint21-ledger-hard`, `freebsd15-skyline-hard`, plus the engine support they need (extended-attribute store, DCSync right, GPO version bump). **Do not read their yaml if you will play them.** |
 | Merged 2026-12-16 | PR #8 (Defender cmdlet retries, BITS quote escaping) and PR #9 (`RUNBOOK-WINDOWS-HOST.md` and `lab/proxmox/tools/`). The Linux host's `RUNBOOK-LINUX-HOST.md` is still to be written |
 | bluefire PR #10 (this docs work) | AGENTS.md, CHANGELOG.md, RUNBOOK.md, this file, doc fixes |
 | toolkit `main` | Linux scripts, `freebsd/` scripts, `recon.sh`, `forensics-answer.py` |
@@ -58,7 +58,12 @@ The pipeline is paused until the move to the Grok-based VM. After the switch, in
    after the round instead: POST `confirm=end` to `http://127.0.0.1:8640/review` (this ends the round for good and freezes
    the score), then GET `/review/key` (and `/review` for every check's result). Do it on the new host with a real round to
    test against. See D43 in docs/DECISIONS.md.
-2. **Play blind-2.** Pushed to `IRIT-able/bluefire` at `9c7e879`, on top of `blind-1`. Scenarios:
+2. **Play blind-2.** It lives in the private repo `8866CJ/bluefire-blind` (branch `blind-2`, `8f72a7a`, on top of
+   `blind-1`). Hosts reach it only through a build step with read access: Colby or Ian adds a read-only deploy key for
+   the new VM to that repo; there is no other copy on GitHub. Its yaml was public on `IRIT-able/bluefire` for about a
+   day before the move, so it is blind by discipline only; write `blind-3` fresh in the private repo. Before playing,
+   merge `main` into `blind-2` in the private repo (its key goldens must become hash files to pass
+   `TestNoAnswerKeysInRepo`); the scenario author does that. Scenarios:
    `winserver2022-moorland-hard`, `windows11-saltmarsh-hard`, `debian12-tannery-hard`, `mint21-orchard-hard`,
    `freebsd15-lantern-hard`. **Not played yet.** Play them blind: never open their yaml, their goldens
    (`internal/docs/testdata/<id>.*`), the coach key or the git diff before the first pass is scored, and never put their
@@ -73,7 +78,8 @@ The pipeline is paused until the move to the Grok-based VM. After the switch, in
    AGENTS.md and `pve.ps1` (`$CpZip`/`$CpDir` name a fork branch of the toolkit).
 6. **Host runbooks:** `lab/proxmox/RUNBOOK-WINDOWS-HOST.md` (with `lab/proxmox/tools/`) is merged;
    `lab/proxmox/RUNBOOK-LINUX-HOST.md` comes through its own PR from the Linux host. Read both next to the main RUNBOOK.
-7. **Merge `blind-1` and the docs PRs**, and add the `blind-1` scores to the table above.
+7. **Blind branches stay in the private repo.** Never merge `blind-*` into the public `main`. Whether played `blind-1`
+   scenarios later come to the public repo as regression scenarios is the merger's call.
 8. **Point the rounds at the right toolkit branch.** `pve.ps1` now reads `BF_CPREPO` (local checkout, for the commit id)
    and `BF_CPZIP` (the branch zip the Windows guests download). After the switch set `BF_CPZIP` to the branch the rounds
    should test, e.g. `https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/windows.zip`. The Linux pool uses

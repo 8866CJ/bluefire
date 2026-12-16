@@ -238,9 +238,11 @@ A round played by the other host and seen only by the dashboard is logged with `
 
 Purpose: measure how the toolkit does on an image its author did not tune for.
 
-1. **Author** writes N scenarios on a branch (`blind-1`, `blind-2`, ...; `blind-2` is at `9c7e879`, unplayed) in `scenarios/` with engine support, fixtures and
-   a `test/fix` script as needed, and passes `make test`. The branch is pushed; the scenario ids are announced, not
-   their contents.
+1. **Author** writes N scenarios on a branch (`blind-1`, `blind-2`, ...; `blind-2` is at `8f72a7a`, unplayed) in `scenarios/` with engine support, fixtures and
+   a `test/fix` script as needed, and passes `make test`. Blind branches live only in the **private** repo
+   `8866CJ/bluefire-blind`, never on the public `IRIT-able/bluefire`. The branch is pushed there; the scenario ids are
+   announced, not their contents. A host reaches the private repo only through its build step, with a read-only deploy
+   key that Colby or Ian adds for that VM.
 2. **Hosts** build those scenarios and play them. While playing a blind scenario a host must not open: the scenario
    yaml, its goldens in `internal/docs/testdata/<id>.*`, the answer key (`bluefire key`), the coach debug view before
    the run is scored, any `coach-keys/` file, or the git diff that added it. Do not `grep` the branch for its ids.
@@ -252,13 +254,17 @@ Purpose: measure how the toolkit does on an image its author did not tune for.
    (fix the toolkit), scenario check matched a stock line or could never pass (report to the author), or the README
    did not say it (accepted).
 6. **Fix** the toolkit, commit locally, then **replay**: revert and play again. Record as `note: replay after <fix>`.
-7. **Blind builds from another tree.** To build a blind branch without touching your main checkout, make a git worktree of
-   the branch, build `dist/windows` and `dist/linux` there, and in one `pwsh` process load `pve.ps1`, set `$RepoDir` and
+7. **Blind builds from another tree.** To build a blind branch without touching your main checkout, fetch it from the
+   private repo with the deploy key, make a git worktree of the branch, build `dist/windows` and `dist/linux` there, and in one `pwsh` process load `pve.ps1`, set `$RepoDir` and
    `$BfExe` to the worktree, then call `New-PvePracticeVm <scenario>` (singular: `New-PvePracticeVms` starts jobs that reload
    `pve.ps1` and lose the override). If a blind build fails, have someone else read the build log and report only the cause.
 8. **Report** both numbers per scenario. Misses that came from a scenario bug are listed separately and do not count
    against the toolkit; the author fixes the scenario on its branch.
-9. Once a blind scenario is opened by anyone, it is no longer blind. Retire it from first-pass statistics and keep it
+9. **Answer key after the round only.** Do not run `bluefire key` or write `coach-keys/` before or during a blind round.
+   After the first pass is recorded, end the round on the image (POST `confirm=end` to `http://127.0.0.1:8640/review`) and
+   read `/review` and `/review/key`. Until `pve.ps1`/`pvel.ps1` are changed to do this (first job after the move, see the
+   hand-off page), skip their coach-key step for blind rounds.
+10. Once a blind scenario is opened by anyone, it is no longer blind. Retire it from first-pass statistics and keep it
    as a regression scenario.
 
 ## 7. Patch, PR and merge flow
