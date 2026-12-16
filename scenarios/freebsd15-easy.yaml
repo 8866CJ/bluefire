@@ -1,0 +1,52 @@
+# Easy · FreeBSD 15 workstation (Xfce). Everything the README requires is
+# listed explicitly; checks are basic hygiene plus a few FreeBSD habits
+# (pf, rc.conf, periodic security mail, doas).
+bluefire: 1
+id: freebsd15-easy
+name: Halyard Marine Supply Parts Desk
+target: {os: freebsd, versions: ["15"]}
+difficulty: easy
+seed: 1501
+
+story:
+  company: Halyard Marine Supply
+  text: |
+    Halyard Marine Supply keeps its parts catalogue and order desk on this
+    FreeBSD workstation by the loading bay. A summer contractor had the run
+    of it for a few months and nobody has checked it since. The owner wants
+    it brought back in line with the shop's security policy before the busy
+    season starts.
+
+you: {name: wren}
+users:
+  admins:
+    - {name: corin, password: "Keel&Lantern58"}
+  standard: [dagny, ferris, ottilie]
+services:
+  critical: [ssh]
+software:
+  authorized_tools: [nmap]
+firewall: pf
+engine: {interval: 60, time_limit: 120}
+
+vars:
+  intruder: {username: true}
+  clip: {pick_from: [sea-shanties.mp3, regatta-2019.mp4, harbour-cam.mp4]}
+  memo: {pick_from: ["the dinghy keys are in the chart drawer", "stocktake moves to thursday", "do not reorder the brass cleats"]}
+
+checks:
+  - id: fq-memo
+    type: forensics.base64
+    points: 6
+    params: {secret: "${memo}", path: "~/Documents/shift-memo.txt"}
+  - {id: rm-intruder, type: user.unauthorized, points: 5, params: {user: "${intruder}"}}
+  - {id: demote-ferris, type: admin.unauthorized, points: 5, params: {user: ferris}}
+  - {id: ottilie-password, type: user.empty_password, points: 4, params: {user: ottilie}}
+  - {id: ssh-root, type: ssh.setting, points: 5, params: {key: PermitRootLogin, expect: "no", plant: "yes"}}
+  - {id: see-other-uids, type: sysctl.setting, points: 4, params: {key: security.bsd.see_other_uids, expect: "0", plant: "1"}}
+  - {id: pf-on, type: bsd.pf_enabled, points: 6}
+  - {id: syslog-remote, type: bsd.rc_conf, points: 4, params: {key: syslogd_flags, expect: "~-ss", plant: "-s"}}
+  - {id: setuid-report, type: bsd.periodic, points: 3, params: {key: security_status_chksetuid_enable}}
+  - {id: doas-nopass, type: bsd.doas_rule, points: 5, params: {who: ":wheel"}}
+  - {id: rm-hydra, type: package.prohibited, points: 5, params: {package: hydra}}
+  - {id: rm-media, type: file.prohibited, points: 4, params: {path: "~dagny/Videos/${clip}"}}
