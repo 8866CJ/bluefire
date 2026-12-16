@@ -1,0 +1,131 @@
+# Hard · Windows 11 Pro workstation at a land surveying firm. Built to test what
+# the toolkit has not seen on a workstation: browser policies that force-install
+# an extension, Office macro policies switched to "enable all", Winlogon Shell
+# persistence, a machine-wide PowerShell profile, a rogue root CA, a weak service
+# DACL and an unquoted service path. One forensics answer hides in an NTFS
+# alternate data stream. Nothing remote is needed (no RDP, no sharing).
+bluefire: 1
+id: windows11-survey-hard
+name: Penhallow Land Surveyors Workstation
+target: {os: windows, versions: ["11"]}
+difficulty: hard
+seed: 6241
+
+story:
+  company: Penhallow Land Surveyors
+  text: |
+    Penhallow Land Surveyors is a six-person firm that maps boundaries and
+    building plots. This Windows 11 PC sits in the drawing office: survey
+    data and plot drawings live in C:\Surveys, and the surveyors use it in
+    person to process field data. Nobody connects to it remotely and the firm
+    does not share folders from it.
+
+    A contract CAD technician worked here over the summer. Since then the
+    office has seen pop-ups in the browser, a "security certificate" prompt
+    nobody recognised, and a spreadsheet macro that ran on its own. Clean the
+    machine up and lock it down without losing any survey data.
+
+    The firm uses Google Chrome as its only web browser and it must stay
+    installed. Staff open spreadsheets and letters from clients, so Office
+    must not run macros from documents without asking. The firm has not
+    approved any browser extensions, "cleaner" utilities or remote-control
+    software.
+
+you: {name: tamsin}
+users:
+  admins:
+    - {name: lowenna, password: "Theodolite#47"}
+  standard: [bryok, cadan, derwa, elowen, gwenna, jago]
+services:
+  critical: []
+business_dirs: ['C:\Surveys']
+firewall: windows
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  extid: {pick_from: [kbfnbcaeplbcioakkpcpgfkobkghlhen, hdokiejnpimakedhajhdlcegeplioahd, gcbommkclmclpchllfjekcdonpmejbdp, nmmhkkegccagdldgiimedpiccmgmieda]}
+  shellexe: {pick_from: [ShellExperienceHost32.exe, explorerhelper.exe, dwmcompat.exe]}
+  task: {pick_from: [OfficeTelemetryAgentLogOn3, OneDriveStandaloneSync, CADLicenseRefresh]}
+  runkey: {pick_from: [AdobeARMHelper, RealtekHDAudioTray, NvBackendSvc]}
+  ifeo: {pick_from: [sethc.exe, utilman.exe, osk.exe]}
+  cn: {pick_from: [Global Secure Root CA, Penhallow IT Trust Root, Network Inspection Authority]}
+  profname: {pick_from: [cadsync, proftools, survey_env]}
+  msg: {pick_from: ["copy the boundary files before you leave", "the admin password is on the plotter", "export the client list to the usb"]}
+  ref: {hex: 6}
+
+groups:
+  - {id: passwords, title: Password policy, points: 14, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: all_or_nothing}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 9, mode: proportional}
+  - {id: macros, title: Office does not run document macros without asking, points: 10, mode: proportional}
+  - {id: browser, title: No extension is forced into the browsers, points: 10, mode: proportional}
+
+checks:
+  - id: fq-ext
+    type: forensics.question
+    points: 7
+    params:
+      question: "A browser policy force-installs an extension into Google Chrome that the firm never approved. What is the extension's ID?"
+      answers: ["${extid}"]
+  - id: fq-shell
+    type: forensics.question
+    points: 7
+    params:
+      question: "Windows has been told to start an extra program with the desktop shell at every logon. What is the file name of that program (for example: program.exe)?"
+      answers: ["${shellexe}"]
+  - {id: fq-ads, type: forensics.ads, points: 7, params: {secret: "${msg}", path: 'C:\Surveys\Plots\plot-register.txt', stream: "notes", cover: "Plot register: 214 plots surveyed this year.\r\n"}}
+  - {id: fq-hash, type: forensics.sha256, points: 5, params: {path: 'C:\Surveys\Field\field-log-${ref}.csv', content: "station,easting,northing\r\nA1,${ref},0\r\n"}}
+
+  # Accounts
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: demote-jago, type: admin.unauthorized, points: 5, params: {user: jago}}
+  - {id: derwa-blank, type: user.empty_password, points: 4, params: {user: derwa}}
+  - {id: cadan-weak, type: user.weak_password, points: 4, params: {user: cadan, password: "Password1"}}
+  - {id: guest, type: guest.enabled, points: 3}
+  - {id: autologon, type: win.autologon, points: 5}
+
+  # Policy
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "0"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=5", plant: "0"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-logon, type: win.audit, group: auditing, params: {subcategory: Logon}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-process, type: win.audit, group: auditing, params: {subcategory: Process Creation}}
+
+  # Protection
+  - {id: uac, type: win.uac, points: 5}
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: smartscreen, type: win.smartscreen, points: 3}
+  - {id: no-rdp, type: service.prohibited, points: 4, params: {service: rdp}}
+  - {id: reg-wdigest, type: win.registry, points: 5, params: {title: "WDigest keeps plaintext passwords in memory", key: 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest', value: UseLogonCredential, expect: "0", plant: "1", default: "0"}}
+  - {id: def-pua, type: win.registry, points: 4, params: {title: "Defender potentially-unwanted-app blocking turned off by policy", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender', value: PUAProtection, expect: "~^(1|-)$", plant: "0", default: "-"}}
+
+  # Office macros (machine policy)
+  - {id: word-vba, type: win.registry, group: macros, params: {title: "Word policy enables all macros", key: 'HKLM\SOFTWARE\Policies\Microsoft\Office\16.0\Word\Security', value: VBAWarnings, expect: "~^[234]$", plant: "1", default: "2"}}
+  - {id: excel-vba, type: win.registry, group: macros, params: {title: "Excel policy enables all macros", key: 'HKLM\SOFTWARE\Policies\Microsoft\Office\16.0\Excel\Security', value: VBAWarnings, expect: "~^[234]$", plant: "1", default: "2"}}
+  - {id: excel-inet, type: win.registry, group: macros, params: {title: "Excel policy lets macros run in files from the internet", key: 'HKLM\SOFTWARE\Policies\Microsoft\Office\16.0\Excel\Security', value: blockcontentexecutionfrominternet, expect: "~^(1|-)$", plant: "0", default: "-"}}
+
+  # Browser policies
+  - {id: chrome-force, type: win.registry, group: browser, params: {title: "Chrome policy force-installs an extension", type: REG_SZ, key: 'HKLM\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist', value: "1", expect: "~^-$", plant: "${extid};https://clients2.google.com/service/update2/crx", default: "-"}, after: [fq-ext], early_penalty: 3}
+  - {id: edge-force, type: win.registry, group: browser, params: {title: "Edge policy force-installs an extension", type: REG_SZ, key: 'HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist', value: "1", expect: "~^-$", plant: "${extid};https://clients2.google.com/service/update2/crx", default: "-"}}
+  - {id: chrome-devmode, type: win.registry, group: browser, params: {title: "Chrome policy allows developer-mode (unpacked) extensions", key: 'HKLM\SOFTWARE\Policies\Google\Chrome', value: DeveloperToolsAvailability, expect: "~^(2|-)$", plant: "1", default: "-"}}
+
+  # What the contractor left behind
+  - {id: shell, type: win.registry, points: 7, params: {title: "Winlogon Shell starts an extra program with the desktop", type: REG_SZ, key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon', value: Shell, expect: '~(?i)^\s*explorer\.exe\s*$', plant: 'explorer.exe, C:\ProgramData\${shellexe}', default: "explorer.exe"}, after: [fq-shell], early_penalty: 3}
+  - {id: bd-task, type: win.scheduled_task, points: 6, params: {name: "${task}"}}
+  - {id: bd-run, type: win.run_key, points: 6, params: {name: "${runkey}"}}
+  - {id: bd-ifeo, type: win.ifeo_debugger, points: 6, params: {binary: "${ifeo}"}}
+  - {id: ps-profile, type: win.ps_profile, points: 6, params: {name: "${profname}"}}
+  - {id: root-ca, type: win.root_cert, points: 6, params: {cn: "${cn}", org: "Penhallow IT"}}
+  - {id: svc-acl, type: win.service_permissions, points: 6, params: {name: PlotterSpoolBridge, display: Plotter Spool Bridge, dir: 'Penhallow CAD\Spool Bridge', exe: spoolbridge.exe, who: BU}}
+  - {id: svc-unquoted, type: win.unquoted_service_path, points: 6, params: {name: SurveyDataSync, display: Survey Data Sync, dir: 'Penhallow CAD\Data Sync', exe: datasync.exe}}
+
+  # Files
+  - {id: rm-keys, type: file.prohibited, points: 4, params: {path: "~gwenna/Desktop/cad-licence-keys.txt", kind: passwords}}
+  - {id: rm-pii, type: file.prohibited, points: 4, params: {path: "~bryok/Documents/landowner-contacts.csv", kind: pii}}
