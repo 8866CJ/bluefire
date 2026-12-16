@@ -67,12 +67,12 @@ PY
 '@
 
 # Shape (all plain values; see push.ps1 for what the web dashboard adds):
-#   as_of ISO time, error string|null, node {...}|null, pool {...}|null, vms [ per-VM objects ], templates [ {id,name,running} ],
+#   as_of ISO time, error string|null, node {...}|null, pool {...}|null (first of pools), pools [ {...} per practice pool ], vms [ per-VM objects ], templates [ {id,name,running} ],
 #   results [ last 6 rows of results.ndjson ]
 function Get-BfLabSnapshot {
   $S = $script:BfSnapState; $now = Get-Date; $PveScript = $script:SnapPveScript
   $GuestProbe = $script:GuestProbe; $GuestProbeL = $script:GuestProbeL   # for the thread jobs' $using:
-  $snap = [ordered]@{ as_of = $now.ToString('o'); error = $null; node = $null; pool = $null; vms = @(); templates = @(); results = @() }
+  $snap = [ordered]@{ as_of = $now.ToString('o'); error = $null; node = $null; pool = $null; pools = @(); vms = @(); templates = @(); results = @() }
   try {
     $c = Get-PveCfg
     $node = Invoke-Pve GET "$(Get-PveNodePath)/status"
@@ -80,19 +80,25 @@ function Get-BfLabSnapshot {
     $DiskLimitGB = if ($c.diskLimitGB) { $c.diskLimitGB } else { 500 }   # pool caps (Ian's colby-limits hookscript): set them in pve.json
     $RunLimit = if ($c.runningLimit) { $c.runningLimit } else { 3 }   # 3 running VMs, 6 cores / 16 GB each
     $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 18 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 48 }
-    $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -eq $c.pool } | Sort-Object vmid)
+    # Both practice pools: the Windows pool from pve.json plus the Linux one (pve.json "pools" overrides the list).
+    $Pools = @(if ($c.pools) { $c.pools } else { $c.pool, 'colby-linux' }) | Select-Object -Unique
+    $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -in $Pools } | Sort-Object vmid)
   } catch { $snap.error = "$_" }
   $vms = @{}; foreach ($v in Get-PveVms) { $vms[[int]$v.VmId] = Get-PveVm $v.Name }
 
   if (-not $snap.error) {
     $cpu = $node.cpu * 100; $mem = 100 * $node.memory.used / $node.memory.total
-    $decl = ($res | Measure-Object maxdisk -Sum).Sum / 1GB
-    $on = @($res | Where-Object status -eq 'running'); $cores = [int]($on | Measure-Object maxcpu -Sum).Sum; $ramGB = [double]($on | Measure-Object maxmem -Sum).Sum / 1GB
     $snap.node = [ordered]@{ name = $c.node; cpu_pct = $cpu; mem_pct = $mem; mem_used_gb = $node.memory.used / 1GB; mem_total_gb = $node.memory.total / 1GB
       storage = $c.storage; storage_used_gb = $sto.used / 1GB; storage_total_gb = $sto.total / 1GB }
-    $snap.pool = [ordered]@{ name = $c.pool; cores = $cores; core_limit = $CoreLimit; ram_gb = $ramGB; ram_limit_gb = $RamLimitGB; decl_disk_gb = $decl; disk_limit_gb = $DiskLimitGB
-      running = $on.Count; run_limit = $RunLimit
-      near_limit = [bool]($on.Count -ge $RunLimit -or $cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) }
+    # ponytail: every pool uses pve.json's caps (Ian's hookscript gives each pool the same limits today); per-pool caps in pve.json if that changes
+    $snap.pools = @(foreach ($pn in $Pools) {
+      $pr = @($res | Where-Object pool -eq $pn); $decl = ($pr | Measure-Object maxdisk -Sum).Sum / 1GB
+      $on = @($pr | Where-Object status -eq 'running'); $cores = [int]($on | Measure-Object maxcpu -Sum).Sum; $ramGB = [double]($on | Measure-Object maxmem -Sum).Sum / 1GB
+      [ordered]@{ name = $pn; cores = $cores; core_limit = $CoreLimit; ram_gb = $ramGB; ram_limit_gb = $RamLimitGB; decl_disk_gb = $decl; disk_limit_gb = $DiskLimitGB
+        running = $on.Count; run_limit = $RunLimit
+        near_limit = [bool]($on.Count -ge $RunLimit -or $cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) }
+    })
+    $snap.pool = $snap.pools[0]   # older readers
 
     # Guest data: one background thread per running VM (a guest-agent call takes 4+ s); a snapshot never waits for it.
     $running = @($res | Where-Object { $_.status -eq 'running' -and -not $_.template })
@@ -131,7 +137,7 @@ function Get-BfLabSnapshot {
       $st = if ($v) { $v.status } else { '' }
       $grp = if ($r.status -ne 'running') { 4 } elseif ($st -eq 'playing') { 1 } elseif ($st -in 'building', 'failed', 'timeout') { 2 } else { 3 }   # 1 playing, 2 building, 3 up, 4 off
       $lin = Test-LinuxVm $r $v
-      $o = [ordered]@{ id = $id; name = $r.name; status = $r.status; state = $st; group = $grp; practice = [bool]$v; linux = $lin
+      $o = [ordered]@{ id = $id; name = $r.name; pool = $r.pool; status = $r.status; state = $st; group = $grp; practice = [bool]$v; linux = $lin
         who = $(if ($v.other) { 'other host' } elseif ($v) { 'this PC' } else { 'not a practice VM' }); scenario = $v.scenario
         cpu_pct = $r.cpu * 100; mem_gb = $r.mem / 1GB; disk_mbs = $dr; net_mbs = $nr; uptime_s = $r.uptime
         guest_ready = $false; guest_age_s = $null; build = $null; phase = $null; phase_s = $null; round = $null; score = $null }

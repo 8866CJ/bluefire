@@ -49,13 +49,15 @@ try {
 while ($true) {
   $now = Get-Date; $lines = [Collections.Generic.List[object]]::new()
   function Add([string]$T, [string]$C = 'Gray') { $lines.Add([pscustomobject]@{ T = $T; C = $C }) }
-  $s = Get-BfLabSnapshot; $c = $s.pool
+  $s = Get-BfLabSnapshot
 
   if ($s.error) { Add "  Proxmox not answering: $($s.error.Substring(0, [Math]::Min(100, $s.error.Length)))   (Tailscale down?)" 'Red' }
   else {
     $n = $s.node
     Add ("  node {0,-10} cpu {1} {2,3:N0}%   ram {3} {4,3:N0}% ({5:N0}/{6:N0} GB)   {7} {8:N0}/{9:N0} GB used" -f $n.name, (Bar $n.cpu_pct 12), $n.cpu_pct, (Bar $n.mem_pct 12), $n.mem_pct, $n.mem_used_gb, $n.mem_total_gb, $n.storage, $n.storage_used_gb, $n.storage_total_gb) 'Cyan'
-    Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   running {10}/{11}" -f $c.name, (Bar (100 * $c.cores / $c.core_limit) 12), $c.cores, $c.core_limit, (Bar (100 * $c.ram_gb / $c.ram_limit_gb) 12), $c.ram_gb, $c.ram_limit_gb, (Bar (100 * $c.decl_disk_gb / $c.disk_limit_gb) 12), $c.decl_disk_gb, $c.disk_limit_gb, $c.running, $c.run_limit) $(if ($c.near_limit) { 'Yellow' } else { 'Cyan' })
+    foreach ($c in $s.pools) {
+      Add ("  pool {0,-10} cores {1} {2,2}/{3}   ram {4} {5,3:N0}/{6} GB   declared disk {7} {8:N0}/{9} GB   running {10}/{11}" -f $c.name, (Bar (100 * $c.cores / $c.core_limit) 12), $c.cores, $c.core_limit, (Bar (100 * $c.ram_gb / $c.ram_limit_gb) 12), $c.ram_gb, $c.ram_limit_gb, (Bar (100 * $c.decl_disk_gb / $c.disk_limit_gb) 12), $c.decl_disk_gb, $c.disk_limit_gb, $c.running, $c.run_limit) $(if ($c.near_limit) { 'Yellow' } else { 'Cyan' })
+    }
     Add ''
 
     $names = @{ 1 = 'Rounds in play'; 2 = 'Building'; 3 = 'Running: built, played, or not checked yet'; 4 = 'Off' }
