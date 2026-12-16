@@ -985,7 +985,9 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 		}
 		return w.asSystem(b("/create", key) +
 			b("/addfile", key, "http://127.0.0.1:9/update.bin", `C:\ProgramData\`+key+`.tmp`) +
-			b("/SetNotifyCmdLine", key, `C:\Windows\System32\cmd.exe`, `/c "`+value+`"`) +
+			// Windows PowerShell 5.1 passes embedded double quotes to a native exe unescaped, so a path with spaces
+			// reached bitsadmin as several arguments ("Invalid number of arguments"): escape them as \" for its parser.
+			b("/SetNotifyCmdLine", key, `C:\Windows\System32\cmd.exe`, `/c \"`+value+`\"`) +
 			b("/SetMinRetryDelay", key, "60") +
 			b("/resume", key))
 	case "share":
