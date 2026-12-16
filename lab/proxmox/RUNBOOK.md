@@ -236,7 +236,7 @@ A round played by the other host and seen only by the dashboard is logged with `
 
 Purpose: measure how the toolkit does on an image its author did not tune for.
 
-1. **Author** writes N scenarios on a branch (for example `blind-1`) in `scenarios/` with engine support, fixtures and
+1. **Author** writes N scenarios on a branch (`blind-1`, `blind-2`, ...; `blind-2` is at `9c7e879`, unplayed) in `scenarios/` with engine support, fixtures and
    a `test/fix` script as needed, and passes `make test`. The branch is pushed; the scenario ids are announced, not
    their contents.
 2. **Hosts** build those scenarios and play them. While playing a blind scenario a host must not open: the scenario

@@ -4,6 +4,7 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 ## Pending (not on main yet)
 
+- (pending) Branch `blind-2` on origin at `9c7e879`, on top of `blind-1`, no PR yet. Five more blind scenarios: winserver2022-moorland-hard, windows11-saltmarsh-hard, debian12-tannery-hard, mint21-orchard-hard and freebsd15-lantern-hard. Not played yet; the hosts must not read their yaml, goldens or diff before the first pass is scored.
 - (pending) Branch `blind-1` on origin, no PR yet. Five new blind scenarios: winserver2022-harbour-hard, windows11-vellum-hard, debian12-larkspur-hard, mint21-ledger-hard and freebsd15-skyline-hard, with the engine support, check kinds, fixtures, tests, README/key goldens and regenerated schema and check docs they need. `0b48042`
 - (pending) `blind-1`: the two Linux scenarios got their config file ordering fixed (debian12-larkspur-hard, mint21-ledger-hard). `b61b80b`
 - (pending) `blind-1`: two freebsd15-skyline-hard checks matched the stock config and were fixed; a new test checks that every line-backdoor check passes once its plant is undone. `b88830f`

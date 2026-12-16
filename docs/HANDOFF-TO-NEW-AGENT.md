@@ -16,12 +16,12 @@ something. The goal is a toolkit that scores close to 100% on images it has neve
 
 | Item | State |
 |---|---|
-| bluefire `main` | engine, 29 scenarios (6 Linux/FreeBSD, 23 Windows), 121 check kinds, Windows/Linux/FreeBSD hosts, Proxmox pipeline for Windows and Linux/FreeBSD pools, builder UI, scoreboard. See [CHANGELOG.md](../CHANGELOG.md) |
-| bluefire branch `blind-1` (no PR) | five scenarios written for blind testing: `winserver2022-harbour-hard`, `windows11-vellum-hard`, `debian12-larkspur-hard`, `mint21-ledger-hard`, `freebsd15-skyline-hard`, plus the engine support they need (extended-attribute store, DCSync right, GPO version bump). **Do not read their yaml if you will play them.** |
+| bluefire `main` (at `48c3cc0`) | engine, 29 scenarios (6 Linux/FreeBSD, 23 Windows), 121 check kinds, Windows/Linux/FreeBSD hosts, Proxmox pipeline for Windows and Linux/FreeBSD pools, builder UI, scoreboard. See [CHANGELOG.md](../CHANGELOG.md) |
+| bluefire branches `blind-1` and `blind-2` (no PRs; `blind-2` is at `9c7e879`, on top of `blind-1`, five more unplayed blind scenarios) | five scenarios written for blind testing: `winserver2022-harbour-hard`, `windows11-vellum-hard`, `debian12-larkspur-hard`, `mint21-ledger-hard`, `freebsd15-skyline-hard`, plus the engine support they need (extended-attribute store, DCSync right, GPO version bump). **Do not read their yaml if you will play them.** |
 | Merged 2026-12-16 | PR #8 (Defender cmdlet retries, BITS quote escaping) and PR #9 (`RUNBOOK-WINDOWS-HOST.md` and `lab/proxmox/tools/`). The Linux host's `RUNBOOK-LINUX-HOST.md` is still to be written |
 | bluefire PR #10 (this docs work) | AGENTS.md, CHANGELOG.md, RUNBOOK.md, this file, doc fixes |
 | toolkit `main` | Linux scripts, `freebsd/` scripts, `recon.sh`, `forensics-answer.py` |
-| toolkit `windows` | `main` as of an older point plus `windows/` (PowerShell: CP-Run, CP-Extras, Full-Audit, Forensics-Report, Hunt), now including PR #11. It does **not** yet contain the newest Linux and FreeBSD work on `main` |
+| toolkit `windows` (at `0617df6`) | `main` as of an older point plus `windows/` (PowerShell: CP-Run, CP-Extras, Full-Audit, Forensics-Report, Hunt), now including PR #11. It does **not** yet contain the newest Linux and FreeBSD work on `main` |
 | toolkit PR #11 (merged into `windows`, 2026-12-16) | newest Windows fixes: Group Policy files (local and domain), DCSync rights, Default and logon profiles, COM-handler tasks, Mozilla and LibreOffice prefs, more forensics evidence |
 | Open decision | whether `windows` is merged into `main` (the merger, Ian, decides). Until then the two branches get separate PRs with matching AGENTS.md and CHANGELOG |
 
@@ -48,8 +48,11 @@ separate (RUNBOOK section 6).
 
 The pipeline is paused until the move to the Grok-based VM. After the switch, in this order:
 
-1. **Play blind-2.** Another author is writing it on a `blind-2` branch. Hosts play without opening the yaml (RUNBOOK
-   section 6) and report first-pass and replay scores separately.
+1. **Play blind-2.** Pushed to `IRIT-able/bluefire` at `9c7e879`, on top of `blind-1`. Scenarios:
+   `winserver2022-moorland-hard`, `windows11-saltmarsh-hard`, `debian12-tannery-hard`, `mint21-orchard-hard`,
+   `freebsd15-lantern-hard`. **Not played yet.** Play them blind: never open their yaml, their goldens
+   (`internal/docs/testdata/<id>.*`), the coach key or the git diff before the first pass is scored, and never put their
+   check details in any doc. Report first-pass and replay scores separately (RUNBOOK section 6).
 2. **Finish the Windows regression sweep** with toolkit commit `0617df6`: replay every Windows scenario (23 now) with that
    toolkit, three VMs at a time (2 Server/1 Win11, then 2 Win11/1 Server), `note: regression sweep` in `results.ndjson`.
    Anything below 100% is a toolkit bug (fix, replay) or a scenario bug (report to the author). Do the Linux/FreeBSD sweep
@@ -81,7 +84,7 @@ The pipeline is paused until the move to the Grok-based VM. After the switch, in
 
 ## First hour checklist
 
-1. Clone both repos; run `make test` in bluefire and the toolkit's tests (AGENTS.md of each).
+1. Clone both repos; run `make test` in bluefire and the toolkit's tests (AGENTS.md of each). The Windows test `windows/tests/Test-AuditPreview.ps1` must run in Windows PowerShell 5.1 on Windows; it stalls under `pwsh` on Linux.
 2. Read the RUNBOOK; set the environment variables; run `Get-PveInfo` to prove the token works.
 3. Ask the coordinator for the current `results.ndjson` and the state of `blind-1` and the docs PRs (bluefire #10, toolkit #12 and #13).
 4. Pick one practice VM, play one round start to finish, send the patch for anything you fix.
