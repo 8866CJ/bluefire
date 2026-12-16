@@ -84,7 +84,7 @@ Never type values into chat, a doc, a commit or a log.
 | `PVE_TOKEN_ID` | API token id in the form `user@realm!name` |
 | `PVE_TOKEN_SECRET` | the token's secret |
 | `BF_CPREPO` | Windows pool (`pve.ps1`): path of the local `cp-linux-hardening` checkout. Only its commit id is recorded in `results.ndjson`. Default: a fixed folder on Windows hosts, `~/cp-linux-hardening` elsewhere |
-| `BF_CPZIP` | Windows pool: the GitHub branch zip the guest downloads and plays (default: the fork's `improve/audit-and-reports`). **After the move to the new VM, point it at the branch the rounds should test**, e.g. `https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/windows.zip`. The unpacked folder name is derived from the URL |
+| `BF_CPZIP` | Windows pool: the GitHub branch zip the guest downloads and plays (default: `https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/main.zip`; main holds the Windows scripts since the windows branch was merged into it). Point it at another pushed branch to test unmerged fixes. The unpacked folder name is derived from the URL |
 | `BFL_CPREPO` | Linux pool (`pvel.ps1`): path of the local toolkit checkout (default `~/cp-linux-hardening`) |
 | `BFL_CPBRANCH` | optional: a branch of that checkout to copy into Linux/FreeBSD guests instead of downloading `main` |
 | `BFL_ISODIR` | Linux host: folder of verified vendor ISOs (default `~/bfl-iso`) |
@@ -118,8 +118,8 @@ Get-PveVms                     # practice VMs this host knows about
 
 ### 3.4 Toolkit source for the rounds
 
-- **Windows pool:** the guest downloads the toolkit from the branch zip in `BF_CPZIP` (default: the fork's
-  `improve/audit-and-reports` branch). It must be a pushed branch; the host's local checkout (`BF_CPREPO`) only supplies
+- **Windows pool:** the guest downloads the toolkit from the branch zip in `BF_CPZIP` (default: IRIT-able
+  `main`). It must be a pushed branch; the host's local checkout (`BF_CPREPO`) only supplies
   the commit id for the log. Pull and push before a round, or use the overlay tools. `$CpDir` (the unpacked folder) is
   derived from the URL; it assumes the Windows scripts are in the branch's `windows/` folder.
 - **Linux pool:** the guest downloads `IRIT-able/cp-linux-hardening` `main` (the URL is fixed in `pvel.ps1`) unless

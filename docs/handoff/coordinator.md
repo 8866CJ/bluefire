@@ -78,7 +78,7 @@ Smaller trees: a host can name its tree hash, and the coordinator compares it af
 - Toolkit (IRIT-able/cp-linux-hardening): `main` 47b13fd (Linux/FreeBSD); `windows` 8abcf7b. Whether to merge windows into main is Ian's open decision.
 - Bluefire (IRIT-able/bluefire): `main` 347144f; `blind-1` b88830f, played; `blind-2` 8f72a7a (contains blind-1 plus the pf fix), unplayed.
 - Proxmox: no practice VMs. Templates are kept: Windows ws2022/win11, and Linux debian12, mint213, freebsd15, mint22.
-- Rounds download the toolkit zip named by `BF_CPZIP` in `pve.ps1`. The default is still Colby's fork branch `improve/audit-and-reports`, so set it to the IRIT-able branch you want tested.
+- Rounds download the toolkit zip named by `BF_CPZIP` in `pve.ps1`. The default is now IRIT-able `main` (the windows branch was merged into main on 2026-12-16). Set it only to test an unmerged branch.
 
 ## What to do next, in order
 
