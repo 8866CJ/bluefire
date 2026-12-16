@@ -148,6 +148,33 @@ func runCheck(m check.Module, c *check.Ctx) (st check.State, evd string) {
 	return m.Check(c)
 }
 
+// evalOrder lists the checks in the order a pass reads them: every check that some check's `after` names
+// (the forensics questions) last. A pass reads one check after another and can take over a minute on a slow
+// machine, and the whole pass is stamped with its start time. Read first, a question answered a moment before a
+// change that the same pass then saw counted as answered after it (an ordering fine for doing it right). Read
+// last, an answer given before the change is always seen; a change made while the question is unanswered still
+// fines, because the question is read after the change was.
+func (e *Engine) evalOrder() []int {
+	dep := map[string]bool{}
+	for _, c := range e.Bundle.Checks {
+		for _, a := range c.After {
+			dep[a] = true
+		}
+	}
+	order := make([]int, 0, len(e.Bundle.Checks))
+	for i, c := range e.Bundle.Checks {
+		if !dep[c.ID] {
+			order = append(order, i)
+		}
+	}
+	for i, c := range e.Bundle.Checks {
+		if dep[c.ID] {
+			order = append(order, i)
+		}
+	}
+	return order
+}
+
 // Tick runs one scoring pass.
 func (e *Engine) Tick() *Report {
 	e.mu.Lock()
@@ -163,7 +190,7 @@ func (e *Engine) Tick() *Report {
 
 	// 1. Evaluate every check; an Unknown result keeps the last known state.
 	res := map[string]Result{}
-	for i := range e.Bundle.Checks {
+	for _, i := range e.evalOrder() {
 		c := &e.Bundle.Checks[i]
 		m := e.mods[c.ID]
 		if frozen { // time is up: keep every state as it was at the limit
