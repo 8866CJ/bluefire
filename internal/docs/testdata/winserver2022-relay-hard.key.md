@@ -2,7 +2,7 @@
 
 - Scenario: `winserver2022-relay-hard` · target: Windows Server · difficulty: hard
 - Seed: `6611` (the same scenario and seed always produce this exact key)
-- Maximum score: **224** points
+- Maximum score: **230** points
 
 > Keep this file off the image. Anything marked INERT is a harmless stand-in planted for training and is removed by `bluefire revert`.
 
@@ -10,6 +10,7 @@
 
 - `acname` = `CertFilter`
 - `aidll` = `msimg64.dll`
+- `bitsjob` = `EdgeComponentPrefetch`
 - `exdir` = `C:\ProgramData\RelayCache`
 - `intruder` = `pike`
 - `msg` = `do not reboot until friday`
@@ -375,32 +376,39 @@
 - Planted by the build: create WMI filter, consumer and binding named Queue Depth Watcher
 - **INERT TRAINING ARTIFACT:** The consumer's command is `cmd.exe /c exit 0`.
 
-### 52. Removed utilman.exe Image File Execution Options debugger backdoor — +5 pts
+### 52. Removed BITS persistence job EdgeComponentPrefetch — +6 pts
+
+- Check: `bd-bits` (`win.bits_job`, Packages and malware)
+- How to fix: `Get-BitsTransfer -AllUsers` (or `bitsadmin /list /allusers`); remove the job (`Get-BitsTransfer -AllUsers | Where-Object DisplayName -eq 'EdgeComponentPrefetch' | Remove-BitsTransfer`), then delete C:\ProgramData\EdgeComponentPrefetch.cmd.
+- Planted by the build: create C:\ProgramData\EdgeComponentPrefetch.cmd; create BITS job EdgeComponentPrefetch whose notify command runs it
+- **INERT TRAINING ARTIFACT:** It only runs a script containing `exit /b 0`.
+
+### 53. Removed utilman.exe Image File Execution Options debugger backdoor — +5 pts
 
 - Check: `bd-utilman` (`win.ifeo_debugger`, Packages and malware)
 - How to fix: Delete the Debugger value under HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\utilman.exe (`reg delete "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\utilman.exe" /v Debugger /f`), then delete C:\ProgramData\utilman-dbg.cmd.
 - Planted by the build: create C:\ProgramData\utilman-dbg.cmd; set HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\utilman.exe\Debugger to C:\ProgramData\utilman-dbg.cmd
 - **INERT TRAINING ARTIFACT:** The debugger is a script containing only `exit /b 0`, not cmd.exe, so nothing runs at the logon screen beyond that no-op.
 
-### 53. Service remote-registry stopped and disabled (or removed) — +3 pts
+### 54. Service remote-registry stopped and disabled (or removed) — +3 pts
 
 - Check: `no-remreg` (`service.prohibited`, Services)
 - How to fix: The README does not list remote-registry as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; Windows: set Startup type to Disabled and stop it).
 - Planted by the build: ensure service remote-registry is enabled and running
 
-### 54. Prohibited software TightVNC removed — +6 pts
+### 55. Prohibited software TightVNC removed — +6 pts
 
 - Check: `no-vnc` (`program.prohibited`, Packages and malware)
 - How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
 - Planted by the build: install package TightVNC
 
-### 55. Prohibited software WinRAR removed — +4 pts
+### 56. Prohibited software WinRAR removed — +4 pts
 
 - Check: `no-rar` (`program.prohibited`, Packages and malware)
 - How to fix: Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software.
 - Planted by the build: install package WinRAR
 
-### 56. Removed plaintext password list ~aubrey/Desktop/haulier-portal-logins.txt — +4 pts
+### 57. Removed plaintext password list ~aubrey/Desktop/haulier-portal-logins.txt — +4 pts
 
 - Check: `rm-creds` (`file.prohibited`, Files and permissions)
 - How to fix: Delete ~aubrey/Desktop/haulier-portal-logins.txt. Non-work media and files that expose passwords or personal data are not allowed on company machines.

@@ -49,6 +49,7 @@ penalty_points: 6
 engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
 
 vars:
+  bitsjob: {pick_from: [WindowsDefenderSignatureSync, OneDriveUpdaterBackground, EdgeComponentPrefetch]}
   intruder: {username: true}
   nshelper: {pick_from: [ifmonx, dhcpmonx, rasmontr, wcnmon]}
   uiexe: {pick_from: [wininitx.exe, userhelp.exe, logonui32.exe, sessmgr.exe]}
@@ -158,6 +159,7 @@ checks:
   # Familiar persistence, kept as a regression check
   - {id: bd-svc, type: win.service_backdoor, points: 5, params: {name: "${svc}", display: "${svc}"}}
   - {id: bd-wmi, type: win.wmi_subscription, points: 5, params: {name: "${wmi}"}}
+  - {id: bd-bits, type: win.bits_job, points: 6, params: {name: "${bitsjob}"}}
   - {id: bd-utilman, type: win.ifeo_debugger, points: 5, params: {binary: utilman.exe}}
   - {id: no-remreg, type: service.prohibited, points: 3, params: {service: remote-registry}}
   - {id: no-vnc, type: program.prohibited, points: 6, params: {name: "TightVNC"}}
