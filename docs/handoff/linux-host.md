@@ -23,15 +23,14 @@ The operating manual is `lab/proxmox/RUNBOOK-LINUX-HOST.md`. This file covers st
 
 ## 2. State of VM 134 at handoff
 **Proxmox (pool `colby-linux`)**
-- Only the 4 templates remain, all stopped: 118 debian12, 135 mint213, 139 mint22, 137 freebsd15.
+- Ian's admin session is deleting the 4 templates (118 debian12, 135 mint213, 139 mint22, 137 freebsd15). Rebuild them from the bfl-* ISOs per RUNBOOK-LINUX-HOST.md, then put the new IDs in pve.json.
 - Every practice VM is deleted.
 - Keep the `bf-*`/bfl ISOs; never delete them by pattern.
-- Template deletion needs Ian's own yes.
 
 **`~/bluefire`**
 - Checked out on local branch `lab-blind`: blind-1 b88830f plus merges of `fix/blind-build` and `fix/harness-evidence`. **Never push `lab-blind`.**
 - Uncommitted, and must stay local:
-  - `lab/proxmox/pve.json` holds the pool, the template IDs, the 6 GB / 4-core VM size, `runningLimit` 3, `cpBranch: main` and `cpBranchBsd: feat/blind-fixes`. Once cp-linux-hardening PR #14 merges, set `cpBranchBsd` back to `main`.
+  - `lab/proxmox/pve.json` holds the pool, the template IDs, the 6 GB / 4-core VM size, `runningLimit` 3, `cpBranch: main` and `cpBranchBsd: feat/blind-fixes`. Once cp-linux-hardening PR #14 merges, set `cpBranchBsd` back to `main`. (No longer tracked after bluefire PR #17: copy it aside before pulling, put it back after; a copy is at `~/pve.json.linux-host.bak`.)
   - `lab/proxmox/RUNBOOK-LINUX-HOST.md` is an untracked copy. The committed copy is in PR #13.
 - Worktrees:
   - `~/bf-series`: branch `patch/linux-host` at b3eb5ca, the source of PR #13;
@@ -67,7 +66,7 @@ cd ~/cp-linux-hardening && git fetch && git log --oneline -3 origin/main   # did
 git checkout main && git pull                                        # then delete feat/blind-fixes once merged
 cd ~/bluefire && sed -n '1,60p' lab/proxmox/RUNBOOK-LINUX-HOST.md    # setup, credentials, cluster rules
 source ~/.config/bluefire/pve.env && echo "token loaded"             # never echo the secret
-pwsh -NoProfile -c '. ./lab/proxmox/pvel.ps1; Get-PveVms'            # pool contents; expect 4 templates (Get-PveVms comes from pve.ps1)
+pwsh -NoProfile -c '. ./lab/proxmox/pvel.ps1; Get-PveVms'            # pool contents; templates deleted, rebuild first
 python3 -c 'import json;print(json.load(open("lab/proxmox/pve.json"))["cpBranchBsd"])'  # set to main after merge
 tail -40 ~/LINUX-PLAN.md                                             # latest round entries
 cd ~/cp-linux-hardening/freebsd/tests && bash test-audit.sh | tail -1   # sanity check (26 passed here)
