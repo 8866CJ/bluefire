@@ -400,7 +400,7 @@ function Start-PveRound([string]$Name) {
   Set-Content "$dir\readme.html" $html
   Set-Content "$dir\readme.txt" ([Net.WebUtility]::HtmlDecode(($html -replace '(?s)<(script|style).*?</\1>', '' -replace '<(br|/p|/li|/h\d|/tr|/div)[^>]*>', "`n" -replace '<li[^>]*>', '  - ' -replace '<[^>]+>', '' -replace '(\r?\n\s*){3,}', "`n`n")).Trim())
   Start-PveStudentJob $id forensics "cd `$HOME\Desktop; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iwr $CpZip -OutFile cp.zip -UseBasicParsing; Expand-Archive cp.zip . -Force; cd $CpDir; powershell -ExecutionPolicy Bypass -File .\Forensics-Report.ps1"
-  $out = Wait-PveStudentJob $id forensics 20
+  $out = Wait-PveStudentJob $id forensics 40   # 40: a busy shared node (I/O-heavy rounds next door) took over 20 min
   Set-Content "$dir\forensics.out" $out
   Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 60 |   # no notepad left (Win11's exits on its own) = failed last command = exit 1
     Set-Content "$dir\report.txt"
