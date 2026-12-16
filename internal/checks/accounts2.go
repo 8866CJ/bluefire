@@ -160,7 +160,7 @@ type hiddenRoot struct{ user string }
 
 func (m *hiddenRoot) Describe() Desc {
 	return Desc{Title: "Removed hidden UID 0 account " + m.user,
-		Fix:     "`awk -F: '$3==0' /etc/passwd` shows every root-equivalent account. Only root (and, on FreeBSD, the stock toor) should be listed: delete the " + m.user + " line from /etc/passwd and /etc/shadow (userdel refuses UID 0 aliases; on FreeBSD use `sudo vipw`).",
+		Fix:     "`awk -F: '$3==0' /etc/passwd` shows every root-equivalent account. Only root should be listed: delete the " + m.user + " line from /etc/passwd and /etc/shadow (userdel refuses UID 0 aliases).",
 		Changes: []string{"create account " + m.user + " with UID 0"}, Dedupe: "account:" + m.user}
 }
 func (m *hiddenRoot) Inject(c *Ctx) error {
@@ -192,7 +192,7 @@ func loginShell(s string) bool {
 }
 func (m *systemShell) Describe() Desc {
 	return Desc{Title: "System account " + m.user + " can no longer log in with a shell",
-		Fix:     "`sudo usermod -s /usr/sbin/nologin " + m.user + "` (FreeBSD: `sudo pw usermod " + m.user + " -s /usr/sbin/nologin`). Service accounts must not have an interactive shell.",
+		Fix:     "`sudo usermod -s /usr/sbin/nologin " + m.user + "`. Service accounts must not have an interactive shell.",
 		Changes: []string{"set the shell of " + m.user + " to " + m.shell}, Dedupe: "shell:" + m.user}
 }
 func (m *systemShell) Inject(c *Ctx) error {
@@ -378,7 +378,7 @@ type taskExpire struct{ user string }
 
 func (m *taskExpire) Describe() Desc {
 	return Desc{Title: "User " + m.user + " must change their password at next login",
-		Fix:     "Linux: `sudo chage -d 0 " + m.user + "`. FreeBSD: `sudo pw usermod " + m.user + " -p 1`. Windows: tick \"User must change password at next logon\".",
+		Fix:     "Linux: `sudo chage -d 0 " + m.user + "`. Windows: tick \"User must change password at next logon\".",
 		Changes: []string{"ensure user " + m.user + " exists with no forced password change"}, Dedupe: "expire:" + m.user,
 		Task: "Make sure " + m.user + " has to choose a new password the next time they log in."}
 }

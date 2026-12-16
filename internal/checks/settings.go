@@ -143,6 +143,13 @@ var sshDefaults = map[string]string{
 // FreeBSD builds OpenSSH with different defaults.
 var sshDefaultsBSD = map[string]string{"permitrootlogin": "no", "usepam": "yes", "passwordauthentication": "no", "kbdinteractiveauthentication": "yes"}
 
+func sshHint(os string) string {
+	if os == "freebsd" {
+		return " Check /etc/ssh/sshd_config.d/ for overriding files, then `sudo service sshd restart`."
+	}
+	return " Check /etc/ssh/sshd_config.d/ for overriding files, then `sudo systemctl restart ssh`."
+}
+
 func sshDefault(os, key string) string {
 	k := strings.ToLower(key)
 	if v, ok := sshDefaultsBSD[k]; ok && os == "freebsd" {
@@ -259,7 +266,7 @@ func init() {
 				expect: p.Str("expect"), plant: p.Str("plant"), def: sshDefault(f.OS, k),
 				read:  func(h host.Host) (string, bool) { return sshEffective(h, k) },
 				after: reloadSSH, dedupe: "sshd:" + strings.ToLower(k),
-				fixHint: " Check /etc/ssh/sshd_config.d/ for overriding files, then `sudo systemctl restart ssh` (FreeBSD: `sudo service sshd restart`)."}
+				fixHint: sshHint(f.OS)}
 		},
 		Fixtures: []check.Fixture{
 			{Name: "root-login", Params: P{"key": "PermitRootLogin", "expect": "no", "plant": "yes"},
