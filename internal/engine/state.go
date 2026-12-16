@@ -73,7 +73,7 @@ type State struct {
 	TimeUpAt    time.Time `json:"time_up_at,omitempty"`
 	FrozenFines int       `json:"frozen_fines,omitempty"` // len(Fines) when time ran out
 	Warned      []int     `json:"warned,omitempty"`       // minutes-left warnings already sent (30, 5, 0 = time up)
-	MAC         string `json:"mac,omitempty"`
+	MAC         string    `json:"mac,omitempty"`
 }
 
 // Point is one sample of the score timeline.

@@ -65,8 +65,10 @@ func (m *svcBackdoor) Revert(c *Ctx) error {
 // (the sticky-keys backdoor), pointed at an inert script. Pass when the value is gone.
 type ifeoBackdoor struct{ exe string }
 
-func (m *ifeoBackdoor) key() string    { return ifeoRoot + `\` + m.exe }
-func (m *ifeoBackdoor) script() string { return `C:\ProgramData\` + strings.TrimSuffix(m.exe, ".exe") + `-dbg.cmd` }
+func (m *ifeoBackdoor) key() string { return ifeoRoot + `\` + m.exe }
+func (m *ifeoBackdoor) script() string {
+	return `C:\ProgramData\` + strings.TrimSuffix(m.exe, ".exe") + `-dbg.cmd`
+}
 func (m *ifeoBackdoor) Describe() Desc {
 	return Desc{Title: "Removed " + m.exe + " Image File Execution Options debugger backdoor",
 		Fix:     "Delete the Debugger value under " + m.key() + " (`reg delete \"" + m.key() + "\" /v Debugger /f`), then delete " + m.script() + ".",
