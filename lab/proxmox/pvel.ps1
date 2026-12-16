@@ -33,12 +33,12 @@ function Test-PveIdBsd([int]$Id) { # is this VM FreeBSD (ostype other)? cached p
 function Get-PveHttpCmd([int]$Id, [string]$Url, [string]$Post) {
   # Shell command printing an engine URL: wget on Linux; on FreeBSD fetch for GET and python3 for POST (fetch cannot post).
   if (Test-PveIdBsd $Id) {
-    if ($Post) { return "python3 -c 'import sys,urllib.request as u; sys.stdout.write(u.urlopen(sys.argv[1], sys.argv[2].encode()).read().decode())' '$Url' '$Post'" }
+    if ($Post) { return "/usr/local/bin/python3 -c 'import sys,urllib.request as u; sys.stdout.write(u.urlopen(sys.argv[1], sys.argv[2].encode()).read().decode())' '$Url' '$Post'" }
     return "fetch -qo - '$Url'"
   }
   if ($Post) { "wget -qO- --post-data '$Post' '$Url'" } else { "wget -qO- '$Url'" }
 }
-function Get-PveB64Decode([int]$Id) { if (Test-PveIdBsd $Id) { "python3 -c 'import sys,base64; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))'" } else { 'base64 -d' } }
+function Get-PveB64Decode([int]$Id) { if (Test-PveIdBsd $Id) { "/usr/local/bin/python3 -c 'import sys,base64; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))'" } else { 'base64 -d' } }
 function Send-PveLinuxToolkit([int]$Id) { # -> short commit of the copied branch, or $null when rounds use GitHub main
   $br = Get-PveCpBranch -Bsd:(Test-PveIdBsd $Id)
   if (-not $br) { return $null }
