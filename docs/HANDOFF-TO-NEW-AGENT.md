@@ -27,22 +27,27 @@ something. The goal is a toolkit that scores close to 100% on images it has neve
 
 ## Blind-test results so far
 
-Scores come from `lab/proxmox/results.ndjson`, which is git-ignored and kept by each host; the coordinator holds the
-combined copy. Recorded in the repo history and the first practice rounds (2026-12-10, Windows Server 2022, config
-written from README and report only, toolkit commit shown in each line):
+Scores come from each host's `lab/proxmox/results.ndjson` (git-ignored; the coordinator holds the combined copy).
 
-| Scenario | Score | Misses |
-|---|---|---|
-| `winserver2022-web-hard` | 212 / 212 | none |
-| `winserver2022-files-hard` | 218 / 218 | none |
-| `winserver2022-print-hard` | 215 / 223 | 2 (Point and Print restriction, CCleaner; fixed in the toolkit afterwards) |
-| `winserver2022-office-hard` | 219 / 219 | none |
-| `winserver2022-clinic-hard` | 215 / 220 | 1 |
+**blind-1** (first pass, then replays after each general toolkit fix):
 
-Later rounds on 11 other Windows scenarios were mostly 100% after toolkit fixes (many were replays, not first passes).
-**The `blind-1` first-pass and replay scores are not in git.** Ask the coordinator for the `results.ndjson` lines whose
-`note` says `first pass` / `replay`, and add a table here when you have them. Keep first-pass and replay numbers
-separate (RUNBOOK section 6).
+| Scenario | Blind first pass -> replays |
+|---|---|
+| `winserver2022-harbour-hard` | 146/213 -> 213/213 |
+| `windows11-vellum-hard` | 116/206 -> 206/206 |
+| `debian12-larkspur-hard` | 53/190 -> 183 -> 190/190 |
+| `freebsd15-skyline-hard` | 0/152 -> 48 -> 114 -> 139 -> 152/152 (two scenario checks that matched stock lines were fixed by the author in `b88830f`) |
+| `mint21-ledger-hard` | blind pass still running when this was written |
+
+The blind first passes were the real measure. Every miss led to a general toolkit fix, not a scenario-specific one. The
+replays prove the fixes; do not quote them as blind scores.
+
+**Earlier practice rounds** (2026-12-10, Windows Server 2022, config written from README and report only):
+`winserver2022-web-hard` 212/212, `files-hard` 218/218, `print-hard` 215/223 (Point and Print restriction and CCleaner,
+fixed in the toolkit afterwards), `office-hard` 219/219, `clinic-hard` 215/220. Later rounds on other Windows
+scenarios were mostly 100% after toolkit fixes (many were replays, not first passes).
+
+**blind-2:** not played yet.
 
 ## What to do next
 
@@ -64,9 +69,12 @@ The pipeline is paused until the move to the Grok-based VM. After the switch, in
 5. **Host runbooks:** `lab/proxmox/RUNBOOK-WINDOWS-HOST.md` (with `lab/proxmox/tools/`) is merged;
    `lab/proxmox/RUNBOOK-LINUX-HOST.md` comes through its own PR from the Linux host. Read both next to the main RUNBOOK.
 6. **Merge `blind-1` and the docs PRs**, and add the `blind-1` scores to the table above.
-7. **Pipeline hardening (small PRs):** make the toolkit checkout path and `$CpZip` in `pve.ps1` configurable; stop tracking
-   `lab/proxmox/pve.json` (`git rm --cached`, after each host has its own copy); rotate the API token (it was once pasted
-   in a chat).
+7. **Point the rounds at the right toolkit branch.** `pve.ps1` now reads `BF_CPREPO` (local checkout, for the commit id)
+   and `BF_CPZIP` (the branch zip the Windows guests download). After the switch set `BF_CPZIP` to the branch the rounds
+   should test, e.g. `https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/windows.zip`. The Linux pool uses
+   `main` or `cpBranch` in `pve.json`.
+   **Pipeline hardening (small PRs):** stop tracking `lab/proxmox/pve.json` (`git rm --cached`, after each host has its
+   own copy); rotate the API token (it was once pasted in a chat).
 8. **Open TODO items** in [TODO.md](../TODO.md): lived-in images, more Windows policy and rights checks, AD and IIS depth,
    more forensics question types.
 

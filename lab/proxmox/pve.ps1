@@ -10,9 +10,10 @@ $PveDir   = $PSScriptRoot
 $PveVmDir = Join-Path $PveDir 'vms'        # <name>.json per practice VM: parallel builds never share a state file
 $Rounds   = Join-Path $PveDir 'rounds'
 $Results  = Join-Path $PveDir 'results.ndjson'
-$CpRepo   = if ($IsWindows) { 'C:\Users\Admin\Claude Code\Windows hardening automation\latest' } elseif ($env:BF_CPREPO) { $env:BF_CPREPO } else { Join-Path $HOME 'cp-linux-hardening' }
-$CpZip    = 'https://github.com/8866CJ/cp-linux-hardening/archive/refs/heads/improve/audit-and-reports.zip'
-$CpDir    = 'cp-linux-hardening-improve-audit-and-reports\windows'
+$CpRepo   = if ($env:BF_CPREPO) { $env:BF_CPREPO } elseif ($IsWindows) { 'C:\Users\Admin\Claude Code\Windows hardening automation\latest' } else { Join-Path $HOME 'cp-linux-hardening' }   # local checkout: only its commit id is recorded in results.ndjson
+$CpZip    = if ($env:BF_CPZIP) { $env:BF_CPZIP } else { 'https://github.com/8866CJ/cp-linux-hardening/archive/refs/heads/improve/audit-and-reports.zip' }   # the branch zip the guest downloads: set BF_CPZIP to the branch the rounds should test
+# GitHub names the unpacked folder <repo>-<branch with / as ->; the Windows scripts are in its windows folder.
+$CpDir    = if ($CpZip -match '^https://github\.com/[^/]+/([^/]+)/archive/refs/heads/(.+)\.zip$') { "$($Matches[1])-$($Matches[2] -replace '/', '-')\windows" } else { 'cp-linux-hardening-improve-audit-and-reports\windows' }
 
 # ---------- API ----------
 function Get-PveCfg {

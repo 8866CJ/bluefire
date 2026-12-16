@@ -23,6 +23,7 @@ PR #6 (Linux pipeline) was merged on 2026-12-15; its commits carry dates on both
 
 **Docs**
 
+- `pve.ps1`: the toolkit checkout path and the toolkit branch zip are now set by `BF_CPREPO` and `BF_CPZIP` (defaults unchanged); the unpacked folder name is derived from the zip URL. (pending, docs PR)
 - Agent hand-off: added AGENTS.md (rules, commands, do-not-commit list), CHANGELOG.md, one pipeline runbook (`lab/proxmox/RUNBOOK.md`, replacing PVE.md, PVE-LINUX.md and HANDOFF.md, which are now pointers), and `docs/HANDOFF-TO-NEW-AGENT.md`. Fixed stale counts and lists in README, CONTRIBUTING, TODO, DESIGN, DECISIONS, NEW_CHECK and TESTING (29 scenarios, 121 check kinds, FreeBSD, Windows 11 and Server 2022 verified in practice rounds). (pending, docs PR)
 - `.gitignore` now covers `lab/proxmox/vms`, `rounds`, `results.ndjson`, `pve.json`, `practice-vms.json`, coach keys, installers and logs; `pve.example.json` and `pve-linux.example.json` show the config shape. `pve.json` was committed earlier and is still tracked (see the hand-off doc).
 - Pipeline scripts no longer carry an example IP address, a node name default or a Claude-skill reference in messages (`pve.ps1`, `pvel.ps1`, `pve-screen.py`). (pending, docs PR)
