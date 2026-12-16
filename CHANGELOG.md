@@ -4,8 +4,6 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 ## Pending (not on main yet)
 
-- (pending) PR #8, open: https://github.com/IRIT-able/bluefire/pull/8 (branch `fix/win-build-retries` on the fork). Defender cmdlets (Set-MpPreference and the exclusion cmdlets) are retried up to 4 times, 15 s apart, while the Defender service restarts; a platform update mid-build used to fail the build. `6149eff`
-- (pending) PR #8: the `win.bits_job` notify command now has its inner quotes escaped as `\"` for bitsadmin; Windows PowerShell 5.1 passed them bare, so a job name with spaces split the script path and the build failed. `ab9baa5`
 - (pending) Branch `blind-1` on origin, no PR yet. Five new blind scenarios: winserver2022-harbour-hard, windows11-vellum-hard, debian12-larkspur-hard, mint21-ledger-hard and freebsd15-skyline-hard, with the engine support, check kinds, fixtures, tests, README/key goldens and regenerated schema and check docs they need. `0b48042`
 - (pending) `blind-1`: the two Linux scenarios got their config file ordering fixed (debian12-larkspur-hard, mint21-ledger-hard). `b61b80b`
 - (pending) `blind-1`: two freebsd15-skyline-hard checks matched the stock config and were fixed; a new test checks that every line-backdoor check passes once its plant is undone. `b88830f`
@@ -15,6 +13,12 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 ## 2026-12-16
 
 PR #6 (Linux pipeline) was merged on 2026-12-15; its commits carry dates on both days.
+
+**Windows host and runbook (PRs #8 and #9, merged later the same day)**
+
+- Defender cmdlets (Set-MpPreference and the exclusion cmdlets) are retried up to 4 times, 15 s apart, while the Defender service restarts; a platform update mid-build used to fail the build. `6149eff`
+- The `win.bits_job` notify command has its inner quotes escaped as `\"` for bitsadmin; Windows PowerShell 5.1 passed them bare, so a job name with spaces split the script path and the build failed. `ab9baa5`
+- Added the Windows pipeline host runbook (`lab/proxmox/RUNBOOK-WINDOWS-HOST.md`) and its helper scripts in `lab/proxmox/tools/`. `36dd0d0`
 
 **Docs**
 

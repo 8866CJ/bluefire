@@ -201,7 +201,7 @@ if it is blind), or acceptable (document why). A fix is proven by a replay: reve
 the fixed toolkit (Linux: the checkout's `cpBranch` is re-copied, so no push is needed first; Windows: copy the changed
 scripts into the guest with `lab/proxmox/tools/overlay.ps1 <name> <files>` once `Start-PveRound` has fully returned,
 re-check evidence with `tools/rereport.ps1 <name>`, and `tools/guest.ps1 <vmid> <script.ps1>` runs a read-only diagnosis
-script in a guest). These helpers come with the Windows host's patch (section 10).
+script in a guest). These helpers are in `lab/proxmox/tools/` (section 10).
 
 **Sizes.** Memory and cores are reset from `pve.json` on every revert. Fix them in the file, never on the VM.
 
@@ -299,7 +299,7 @@ Each entry: symptom, cause, what to do. The fix commits are named so you can rea
 
 **Defender restarts during a Windows build.** Symptom: a build fails on `Set-MpPreference` or an exclusion cmdlet with
 error `0x800106ba` or `0x800106b5`. Cause: a Defender platform update restarted its service mid-build. The host
-now retries those cmdlets up to 4 times, 15 seconds apart (bluefire PR #8, commit `6149eff`; pending until merged).
+retries those cmdlets up to 4 times, 15 seconds apart (bluefire PR #8, commit `6149eff`).
 If it still fails, build again (`Resume-PvePracticeVms`). Other Defender facts: the tools CD excludes `C:\bf` and the
 build process only while a build runs (cloud ML killed new builds), and removes the exclusion on every exit path.
 Never remove the `C:\CyberPatriot` exclusion.
@@ -357,7 +357,7 @@ a fresh image; plant it explicitly.
   `Start-PveStudentJob` lowers it while the task is created and restores it (`e775ccd`).
 - BITS refuses jobs for an account with no interactive logon (`0x800704DD`); the Windows host creates and removes BITS
   jobs as SYSTEM through a one-shot task (`25f2319`). `bitsadmin` needs inner quotes escaped as `\"` (PR #8,
-  `ab9baa5`, pending).
+  `ab9baa5`).
 - A scenario's `win.*` plant that `secedit` refuses (for example `MaximumPasswordAge 0`) fails the build; use a legal
   value (`04293f0`).
 - Linux: Debian mounts `/run` noexec, so the askpass helper lives in `~/.cache`; the FreeBSD guest agent has no
@@ -367,11 +367,10 @@ a fresh image; plant it explicitly.
 
 ## 10. Windows host section
 
-> **MARKER: owned by the Windows pipeline host.** Its day-to-day runbook is `lab/proxmox/RUNBOOK-WINDOWS-HOST.md`, with
-> helper scripts in `lab/proxmox/tools/`. At the time of writing it exists only on the fork branch
-> `docs/windows-host-runbook` (commit `36dd0d0`, no PR yet); it arrives through the host's own patch. Until it is
-> merged, read it with `git show fork/docs/windows-host-runbook:lab/proxmox/RUNBOOK-WINDOWS-HOST.md`. It refers to
-> `PVE.md` and `PVE-LINUX.md`; those names now point to this file. Do not write host-specific details here.
+> **MARKER: owned by the Windows pipeline host.** Its day-to-day runbook is `lab/proxmox/RUNBOOK-WINDOWS-HOST.md` (merged,
+> PR #9), with helper scripts in `lab/proxmox/tools/`. Read it for the Windows loop, `results.ndjson` annotations, and the
+> failure table. It refers to `PVE.md` and `PVE-LINUX.md`; those names now point to this file. Do not write host-specific
+> details here; the host updates its own file by patch.
 
 Expected content of that file: the host's tool versions, how `PVE_*` variables are set on that VM, where the toolkit
 checkout lives, its round-by-round habits (which seeds and scenarios were played), Windows-only failure modes seen

@@ -17,13 +17,12 @@ something. The goal is a toolkit that scores close to 100% on images it has neve
 | Item | State |
 |---|---|
 | bluefire `main` | engine, 29 scenarios (6 Linux/FreeBSD, 23 Windows), 121 check kinds, Windows/Linux/FreeBSD hosts, Proxmox pipeline for Windows and Linux/FreeBSD pools, builder UI, scoreboard. See [CHANGELOG.md](../CHANGELOG.md) |
-| bluefire PR #8 (open) | Windows host: Defender cmdlet retries while its service restarts; BITS notify-command quote escaping. Branch `8866CJ/fix/win-build-retries` |
 | bluefire branch `blind-1` (no PR) | five scenarios written for blind testing: `winserver2022-harbour-hard`, `windows11-vellum-hard`, `debian12-larkspur-hard`, `mint21-ledger-hard`, `freebsd15-skyline-hard`, plus the engine support they need (extended-attribute store, DCSync right, GPO version bump). **Do not read their yaml if you will play them.** |
-| bluefire branch `docs/windows-host-runbook` (fork, no PR) | the Windows host's own `RUNBOOK-WINDOWS-HOST.md` and `lab/proxmox/tools/` helpers. The Linux host's counterpart `RUNBOOK-LINUX-HOST.md` is still to be written |
-| bluefire PR (this docs work) | AGENTS.md, CHANGELOG.md, RUNBOOK.md, this file, doc fixes |
+| Merged 2026-12-16 | PR #8 (Defender cmdlet retries, BITS quote escaping) and PR #9 (`RUNBOOK-WINDOWS-HOST.md` and `lab/proxmox/tools/`). The Linux host's `RUNBOOK-LINUX-HOST.md` is still to be written |
+| bluefire PR #10 (this docs work) | AGENTS.md, CHANGELOG.md, RUNBOOK.md, this file, doc fixes |
 | toolkit `main` | Linux scripts, `freebsd/` scripts, `recon.sh`, `forensics-answer.py` |
-| toolkit `windows` | `main` as of an older point plus `windows/` (PowerShell: CP-Run, CP-Extras, Full-Audit, Forensics-Report, Hunt). It does **not** yet contain the newest Linux and FreeBSD work on `main` |
-| toolkit PR #11 (open, base `windows`) | newest Windows fixes: Group Policy files (local and domain), DCSync rights, Default and logon profiles, COM-handler tasks, Mozilla and LibreOffice prefs, more forensics evidence |
+| toolkit `windows` | `main` as of an older point plus `windows/` (PowerShell: CP-Run, CP-Extras, Full-Audit, Forensics-Report, Hunt), now including PR #11. It does **not** yet contain the newest Linux and FreeBSD work on `main` |
+| toolkit PR #11 (merged into `windows`, 2026-12-16) | newest Windows fixes: Group Policy files (local and domain), DCSync rights, Default and logon profiles, COM-handler tasks, Mozilla and LibreOffice prefs, more forensics evidence |
 | Open decision | whether `windows` is merged into `main` (the merger, Ian, decides). Until then the two branches get separate PRs with matching AGENTS.md and CHANGELOG |
 
 ## Blind-test results so far
@@ -57,8 +56,8 @@ separate (RUNBOOK section 6).
 3. **Decide `windows` into `main`.** Merger's call. Options: merge `windows` into `main` (one history, one README, `windows/`
    beside `freebsd/`), or keep two branches and merge `main` into `windows` regularly. Whichever is chosen, update the
    toolkit's AGENTS.md and `pve.ps1` (`$CpZip`/`$CpDir` name a fork branch of the toolkit).
-4. **Get blind-1 and docs PRs merged**, then ask the hosts to send `RUNBOOK-WINDOWS-HOST.md` (exists) and
-   `RUNBOOK-LINUX-HOST.md` (to write) by patch.
+4. **Get blind-1 and the docs PRs merged**, then ask the Linux host to send `RUNBOOK-LINUX-HOST.md` by patch
+   (`RUNBOOK-WINDOWS-HOST.md` is already merged).
 5. **Pipeline hardening (small PRs):** make the toolkit checkout path and `$CpZip` in `pve.ps1` configurable
    (environment variable, no hard-coded user path); stop tracking `lab/proxmox/pve.json`
    (`git rm --cached lab/proxmox/pve.json`, after each host has its own copy; it names the cluster's node and storage);
@@ -82,5 +81,5 @@ separate (RUNBOOK section 6).
 
 1. Clone both repos; run `make test` in bluefire and the toolkit's tests (AGENTS.md of each).
 2. Read the RUNBOOK; set the environment variables; run `Get-PveInfo` to prove the token works.
-3. Ask the coordinator for the current `results.ndjson` and the state of PR #8, PR #11 and `blind-1`.
+3. Ask the coordinator for the current `results.ndjson` and the state of `blind-1` and the docs PRs (bluefire #10, toolkit #12 and #13).
 4. Pick one practice VM, play one round start to finish, send the patch for anything you fix.
