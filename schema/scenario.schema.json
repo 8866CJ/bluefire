@@ -948,6 +948,86 @@
           "if": {
             "properties": {
               "type": {
+                "const": "bsd.chflags"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "flag": {
+                    "default": "schg",
+                    "description": "Flag to set.",
+                    "enum": [
+                      "schg",
+                      "sappnd",
+                      "uchg",
+                      "uappnd"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Existing file.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bsd.doas_rule"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "default": "nopass",
+                    "description": "Option the planted rule carries.",
+                    "enum": [
+                      "nopass",
+                      "keepenv"
+                    ],
+                    "type": "string"
+                  },
+                  "who": {
+                    "default": ":wheel",
+                    "description": "User, or :group, the rule applies to.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "file.permissions"
               }
             }
@@ -1111,7 +1191,7 @@
                 "properties": {
                   "file": {
                     "default": "90-local-admin",
-                    "description": "File name in /etc/sudoers.d.",
+                    "description": "File name in /etc/sudoers.d (FreeBSD: /usr/local/etc/sudoers.d).",
                     "type": [
                       "string",
                       "integer",
@@ -1129,7 +1209,7 @@
                   },
                   "who": {
                     "default": "%sudo",
-                    "description": "User or %group the NOPASSWD rule applies to.",
+                    "description": "User or %group the NOPASSWD rule applies to (FreeBSD: use %wheel).",
                     "type": [
                       "string",
                       "integer",
@@ -1322,6 +1402,209 @@
           "if": {
             "properties": {
               "type": {
+                "const": "bsd.kld_module"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "module": {
+                    "description": "Kernel module file name without .ko, e.g. linux64, if_tap, dtraceall.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "module"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bsd.loader_conf"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value, e.g. `0`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "loader.conf variable, e.g. security.bsd.allow_destructive_dtrace.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value written to /boot/loader.conf, e.g. `1`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bsd.periodic"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "default": "YES",
+                    "description": "Expected value.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "periodic.conf variable, e.g. security_status_chksetuid_enable.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "default": "NO",
+                    "description": "Value written to /etc/periodic.conf.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bsd.pf_enabled"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bsd.pf_extra_rule"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "port": {
+                    "description": "TCP port the planted `pass in quick` rule opens.",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bsd.pf_required_rule"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "port": {
+                    "description": "TCP port that must stay open, e.g. 22.",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "firewall.ufw_default"
               }
             }
@@ -1447,7 +1730,7 @@
                     ]
                   },
                   "key": {
-                    "description": "sysctl key, e.g. net.ipv4.tcp_syncookies.",
+                    "description": "sysctl key, e.g. net.ipv4.tcp_syncookies (FreeBSD: security.bsd.see_other_uids).",
                     "type": [
                       "string",
                       "integer",
@@ -1865,7 +2148,7 @@
                 "properties": {
                   "file": {
                     "default": "/etc/bash.bashrc",
-                    "description": "Start-up file: /etc/bash.bashrc, /etc/profile, or ~user/.bashrc.",
+                    "description": "Start-up file: /etc/bash.bashrc, /etc/profile, or ~user/.bashrc (FreeBSD: /etc/profile or ~user/.profile).",
                     "type": [
                       "string",
                       "integer",
@@ -2959,6 +3242,57 @@
           "if": {
             "properties": {
               "type": {
+                "const": "bsd.rc_conf"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {
+                  "expect": {
+                    "description": "Expected value: `NO`, `NONE|NO`, `~-ss`, …",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "key": {
+                    "description": "rc.conf variable, e.g. syslogd_flags or sendmail_enable.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "plant": {
+                    "description": "Insecure value written to /etc/rc.conf, e.g. `YES`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "expect",
+                  "plant"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "config.keep"
               }
             }
@@ -3970,6 +4304,8 @@
             "dm.unchanged",
             "lightdm.setting",
             "timezone.unchanged",
+            "bsd.chflags",
+            "bsd.doas_rule",
             "file.permissions",
             "file.prohibited",
             "file.required",
@@ -3978,6 +4314,12 @@
             "forensics.base64",
             "forensics.question",
             "forensics.sha256",
+            "bsd.kld_module",
+            "bsd.loader_conf",
+            "bsd.periodic",
+            "bsd.pf_enabled",
+            "bsd.pf_extra_rule",
+            "bsd.pf_required_rule",
             "firewall.ufw_default",
             "firewall.ufw_enabled",
             "firewall.ufw_extra_rule",
@@ -4025,6 +4367,7 @@
             "win.user_right",
             "apache.directory_listing",
             "apache.setting",
+            "bsd.rc_conf",
             "config.keep",
             "config.setting",
             "mysql.account",
