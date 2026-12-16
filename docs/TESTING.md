@@ -29,6 +29,40 @@ penalty:  Inject → Check=Pass → Break → Check=Fail → Restore → Check=P
 It rebuilds the module from sealed parameters between Inject and Check, exactly
 as the engine does, so a module that hides state in struct fields fails.
 
+## The independent suite (`tests/`)
+
+The tests above were written by the author of the code and prove what the author meant. `tests/` is written from the
+other side: from what a competitor, CyberPatriot and the CIS benchmarks need. The requirements and the gap against the
+older tests are in [`tests/TEST-PLAN.md`](../tests/TEST-PLAN.md); the bugs it found are in
+[`tests/FINDINGS.md`](../tests/FINDINGS.md); how strong the tests are (mutation scores) is in
+[`tests/MUTATION.md`](../tests/MUTATION.md).
+
+| File (`tests/invariants/`) | What it checks | Requirement |
+|---|---|---|
+| `oracle_test.go` | every shipped scenario, two seeds: fresh build scores 0; every scored check that has an **independent fixer** (`fixers_test.go`) passes when fixed the way a competitor would, and no fix ever fines the player; for the rest, the engine reaches the maximum after the check's own Revert (reported, and a failure under `BF_STRICT=1`) | BF-S1..S4, BF-C4, BF-C6 |
+| `fixers_test.go` | the fixers: set a password, write a config line, set a registry value, answer a forensics file. They use host primitives only and the CIS boundary value (`>=14` means 14 counts) | BF-C4 |
+| `alternates_test.go` | other spellings of a fix are accepted: sshd keyword case, `=` separator, quotes, CRLF, extra blanks; sysctl file+live and drop-in; boundary values of Windows policies; account removal both ways | BF-C4 |
+| `engine_properties_test.go` | the scoring rules against a reference model written from the rules, 3000 random scenarios; unknown never moves points; fixing never lowers the score; the advertised maximum is reachable in every shipped scenario | BF-E1..E3, BF-S3 |
+| `forensics_files_test.go` | the answer file edited the way people edit it: placeholder replaced, no space, lower-case label, trailing period, CRLF/LF, BOM, example block deleted; wrong, blank, example-only, sentence and candidate-list answers rejected | BF-P4 |
+| `revert_test.go` | build then revert returns the stock machine; a second revert changes nothing | BF-C3 |
+| `parsers_test.go` | answer normalisation, `secedit` and `auditpol` parsers: properties and a fuzz target (`FuzzParsers`) | BF-P1, BF-P4 |
+
+Run: `go test ./tests/...` (about 70 s). `BF_STRICT=1` turns the known bugs from skips into failures. Fakes only: nothing in
+`tests/` touches the machine it runs on.
+
+### Known bugs
+
+A test that fails because the code is wrong is not changed to pass. It is skipped with a finding id (`KNOWN F-...`), and
+when the code is fixed the test fails with "no longer reproduces" so the mark gets removed.
+
+### Mutation testing
+
+`go run ./tests/mutation/gomutate -pkg internal/engine -tests ./internal/engine -n 250 -seed 1` plants one defect at a
+time (negate an `if`, flip an operator, `&&`/`||`, `return true/false`, delete a call) in a **copy** of the repository,
+runs the tests, and counts defects the tests did not notice. Compile errors are not counted. The same seed gives the same
+sample, so "before" (the package's own tests) and "after" (plus `./tests/invariants`) are comparable. CI runs it weekly
+(`.github/workflows/mutation.yml`); it never gates a pull request.
+
 ## Why the containers are not privileged
 
 The test containers boot systemd with `--cap-add SYS_ADMIN --cap-add NET_ADMIN`
@@ -129,3 +163,24 @@ Notes:
   wants an allow or limit rule naming the port itself.
 * A competitor with root who deletes both the engine's state file and its
   anchor resets fines and notices without a local trace.
+
+### Rerunning mutation testing and reading the score
+
+`go build -o gomutate ./tests/mutation/gomutate`, then per area (same seed and `-n` for before and after):
+
+```
+./gomutate -pkg internal/engine -tests ./internal/engine -n 250 -seed 1                         # before: the package's own tests
+./gomutate -pkg internal/engine -tests "./internal/engine ./tests/invariants" -flags -short -n 250 -seed 1   # after
+```
+Areas: `internal/checks` (n=250), `internal/engine` (n=250), `internal/build` (n=120). `-out file.json` keeps every mutant with its result;
+`-list` only counts. About 20-40 minutes per area on 7 workers. Or run the `mutation` workflow (Actions > mutation > Run workflow).
+
+## How to read a mutation score
+
+A "mutant" is the code with one small deliberate defect (an `if` negated, `==` turned into `!=`, a removal call deleted, a pattern emptied).
+The tests are run against it. **Killed** = a test failed (good: the tests noticed). **Survived** = every test still passed, so the tests would not
+notice that bug. **Invalid/compile error** = the mutant did not build or parse; it is not counted.
+`score = killed / (killed + survived)`. A low score means the tests mostly check that code runs, not that it is right. Scores are comparable only
+with the same seed and sample size (the same mutants are drawn). The tester first runs a **control** (unmutated code must pass) and aborts if it
+does not, so a broken environment cannot pass for a good score. Survivors are listed in the JSON output (`result` = `survived`, with file, line and
+the change): each is either a missing test (add one, rerun with the same seed) or an equivalent change that cannot matter.
