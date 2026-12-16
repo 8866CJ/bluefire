@@ -155,3 +155,24 @@ Notes:
   wants an allow or limit rule naming the port itself.
 * A competitor with root who deletes both the engine's state file and its
   anchor resets fines and notices without a local trace.
+
+### Rerunning mutation testing and reading the score
+
+`go build -o gomutate ./tests/mutation/gomutate`, then per area (same seed and `-n` for before and after):
+
+```
+./gomutate -pkg internal/engine -tests ./internal/engine -n 250 -seed 1                         # before: the package's own tests
+./gomutate -pkg internal/engine -tests "./internal/engine ./tests/invariants" -flags -short -n 250 -seed 1   # after
+```
+Areas: `internal/checks` (n=250), `internal/engine` (n=250), `internal/build` (n=120). `-out file.json` keeps every mutant with its result;
+`-list` only counts. About 20-40 minutes per area on 7 workers. Or run the `mutation` workflow (Actions > mutation > Run workflow).
+
+## How to read a mutation score
+
+A "mutant" is the code with one small deliberate defect (an `if` negated, `==` turned into `!=`, a removal call deleted, a pattern emptied).
+The tests are run against it. **Killed** = a test failed (good: the tests noticed). **Survived** = every test still passed, so the tests would not
+notice that bug. **Invalid/compile error** = the mutant did not build or parse; it is not counted.
+`score = killed / (killed + survived)`. A low score means the tests mostly check that code runs, not that it is right. Scores are comparable only
+with the same seed and sample size (the same mutants are drawn). The tester first runs a **control** (unmutated code must pass) and aborts if it
+does not, so a broken environment cannot pass for a good score. Survivors are listed in the JSON output (`result` = `survived`, with file, line and
+the change): each is either a missing test (add one, rerun with the same seed) or an equivalent change that cannot matter.
