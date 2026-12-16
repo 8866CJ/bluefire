@@ -33,9 +33,9 @@ internet connection. It is not affiliated with any competition.
 
 | | |
 |---|---|
-| A computer to build the tools on | Linux, macOS or Windows with [Go](https://go.dev/dl/) 1.24 or newer and `make` |
-| A hypervisor | VirtualBox, VMware, Hyper-V, QEMU/KVM, anything that can snapshot or export a VM |
-| A freshly installed guest VM | Ubuntu 22.04 / 24.04, Linux Mint 21.x / 22.x, Debian 12 / 13, Windows 10 / 11, or Windows Server 2019 / 2022 (x86-64) |
+| A computer to build the tools on | Linux, macOS or Windows with [Go](https://go.dev/dl/) 1.27 or newer (`go.mod` says `go 1.27.4`) and `make` |
+| A hypervisor | VirtualBox, VMware, Hyper-V, QEMU/KVM, Proxmox, anything that can snapshot or export a VM |
+| A freshly installed guest VM | Ubuntu 22.04 / 24.04, Linux Mint 21.x / 22.x, Debian 12 / 13, FreeBSD 15, Windows 10 / 11, or Windows Server 2019 / 2022 (x86-64). [Section 12](#12-what-is-tested-and-what-is-not) says which of these have been run on real machines. |
 
 Create one normal administrator account in the guest during installation.
 That account is the "(you)" account competitors log in as; Bluefire never
@@ -49,18 +49,21 @@ cd bluefire
 make build
 ```
 
-That produces four files. Every dependency is already in `vendor/`, so this
-works with no network connection.
+That produces six files, one pair per guest type. Every dependency is already
+in `vendor/`, so this works with no network connection.
 
 ```
-dist/linux/bluefire            dist/windows/bluefire.exe
-dist/linux/bluefire-engine     dist/windows/bluefire-engine.exe
+dist/linux/bluefire            dist/windows/bluefire.exe        dist/freebsd/bluefire
+dist/linux/bluefire-engine     dist/windows/bluefire-engine.exe dist/freebsd/bluefire-engine
 ```
 
+`make linux`, `make windows` and `make freebsd` build one set each. The
+binaries are static and cross-compiled, so any build machine makes all three.
 `bluefire` is the tool you use. `bluefire-engine` is the scoring service that
 ends up on each image. Keep the two side by side.
 
-Optional: run the test suite.
+Optional: run the test suite (`go vet` for Linux, Windows and FreeBSD, then
+all unit, golden and end-to-end tests).
 
 ```bash
 make test
@@ -69,25 +72,48 @@ make test
 ## 3. Pick or write a scenario
 
 A scenario is one YAML file: who the authorized users are, which services are
-required, and which checks to plant. Eleven ready-made ones are included:
+required, and which checks to plant. 29 ready-made ones are included in
+`scenarios/`:
 
 ```bash
-dist/linux/bluefire examples
+dist/linux/bluefire examples          # list them (add --out DIR to copy them out)
 ```
 
 ```
-debian12-hard.yaml           debian          hard     42 checks, max 144
-mint21-ssh-medium.yaml       mint            medium   39 checks, max 114
-mint22-ftp-hard.yaml         mint            hard     43 checks, max 161
-ubuntu2204-easy.yaml         ubuntu          easy     21 checks, max  66
-ubuntu2404-medium.yaml       ubuntu          medium   44 checks, max 126
-windows11-easy.yaml          windows         easy     24 checks, max  75
-windows11-shelter-hard.yaml  windows         hard     60 checks, max 206
-windows11-tax-hard.yaml      windows         hard     64 checks, max 209
-winserver2022-files-hard.yaml windows-server hard     68 checks, max 218
-winserver2022-medium.yaml    windows-server  medium   37 checks, max 124
-winserver2022-web-hard.yaml  windows-server  hard     62 checks, max 211
+debian12-hard.yaml              debian          hard    42 checks, max 144
+freebsd15-easy.yaml             freebsd         easy    19 checks, max  56
+mint21-ssh-medium.yaml          mint            medium  39 checks, max 114
+mint22-ftp-hard.yaml            mint            hard    43 checks, max 161
+ubuntu2204-easy.yaml            ubuntu          easy    21 checks, max  66
+ubuntu2404-medium.yaml          ubuntu          medium  44 checks, max 126
+windows11-design-hard.yaml      windows         hard    69 checks, max 230
+windows11-dispatch-hard.yaml    windows         hard    64 checks, max 220
+windows11-easy.yaml             windows         easy    24 checks, max  75
+windows11-school-hard.yaml      windows         hard    68 checks, max 222
+windows11-shelter-hard.yaml     windows         hard    60 checks, max 206
+windows11-survey-hard.yaml      windows         hard    51 checks, max 184
+windows11-tax-hard.yaml         windows         hard    64 checks, max 209
+winserver2022-backup-hard.yaml  windows-server  hard    67 checks, max 218
+winserver2022-clinic-hard.yaml  windows-server  hard    70 checks, max 220
+winserver2022-dc-hard.yaml      windows-server  hard    73 checks, max 229
+winserver2022-dc2-hard.yaml     windows-server  hard    61 checks, max 187
+winserver2022-devweb-hard.yaml  windows-server  hard    64 checks, max 216
+winserver2022-files-hard.yaml   windows-server  hard    68 checks, max 218
+winserver2022-ftp-hard.yaml     windows-server  hard    64 checks, max 224
+winserver2022-media-hard.yaml   windows-server  hard    70 checks, max 219
+winserver2022-medium.yaml       windows-server  medium  37 checks, max 124
+winserver2022-mixed-hard.yaml   windows-server  hard    94 checks, max 313
+winserver2022-netops-hard.yaml  windows-server  hard    65 checks, max 217
+winserver2022-office-hard.yaml  windows-server  hard    68 checks, max 219
+winserver2022-print-hard.yaml   windows-server  hard    69 checks, max 223
+winserver2022-relay-hard.yaml   windows-server  hard    75 checks, max 230
+winserver2022-state-hard.yaml   windows-server  hard    67 checks, max 214
+winserver2022-web-hard.yaml     windows-server  hard    62 checks, max 211
 ```
+
+`bluefire examples` also prints each scenario's company name. By target: 5 Linux
+(Ubuntu 22.04 and 24.04, Mint 21 and 22, Debian 12), 1 FreeBSD 15, 7 Windows 11 and
+16 Windows Server 2022 (two of those are domain controllers).
 
 They are in the `scenarios/` folder. **Open the one you want and change
 `you: {name: ...}` to the account name you created in your VM.**
@@ -168,6 +194,31 @@ sudo poweroff
 the history file when it exits. After the VM is off, snapshot or export it.
 That is your practice image. The round clock starts when someone boots it.
 
+### FreeBSD guest
+
+Same steps as Linux, with the FreeBSD binaries from `dist/freebsd/` (built by
+`make freebsd`) and a FreeBSD scenario (`target: {os: freebsd, ...}`, for
+example `freebsd15-easy.yaml`). Install the guest with a desktop (the ready-made
+scenario assumes Xfce) and make sure `sudo` or `doas` and `pkg` work. Then, as
+root in the VM (the marker file is the same as on Linux):
+
+```sh
+touch /etc/bluefire-practice-vm
+mkdir -p /root/bf && cd /root/bf        # with bluefire, bluefire-engine and the scenario in it
+echo 'choose-a-long-coach-passphrase' > /tmp/pass
+chmod +x bluefire bluefire-engine
+./bluefire build freebsd15-easy.yaml --seed 7 --apply --debug-pass-file /tmp/pass
+```
+
+FreeBSD has no `/dev/shm`, so the passphrase file above is on disk until the
+build deletes it (mount a `tmpfs` and put it there if you want it kept in
+memory). The engine is installed as the rc.d service `bluefire_engine` and starts at the next
+boot. For an offline build put the packages the scenario installs as `.pkg` files
+in a folder and set `packages: {pkg_cache: ./pkgs}` ([section 8](#8-working-fully-offline)).
+Desktop notifications are not implemented on FreeBSD: the Score Report on the
+desktop and the page at <http://127.0.0.1:8640/> still work. See
+[section 12](#12-what-is-tested-and-what-is-not) before trusting a FreeBSD image.
+
 ### Windows guest
 
 Copy `dist\windows\bluefire.exe`, `dist\windows\bluefire-engine.exe` and the
@@ -190,8 +241,16 @@ Notes for Windows images:
   settings). Windows does not let a program turn it off.
 * Installing extra programs needs installers in an `msi_cache` folder (see
   [section 8](#8-working-fully-offline)). Windows features need nothing.
-* Windows has been tested on Windows Server 2022 only, not on Windows 10/11.
-  Read [section 12](#12-what-is-tested-and-what-is-not) before relying on it.
+* Every Windows build also tries to install Google Chrome (an installer named
+  `Google Chrome` in `msi_cache`) and make it the default browser for all
+  accounts; if it cannot, the log says so and the image keeps Edge.
+* Domain controller scenarios (`domain:` is set, for example
+  `winserver2022-dc-hard.yaml`): promote the clean Server to the first domain
+  controller of that domain yourself, then build. `bluefire build` does not
+  promote the machine; the scripts in `lab/proxmox/` do it for their own VMs.
+* [Section 12](#12-what-is-tested-and-what-is-not) says which Windows versions
+  have been run on real machines (Windows 11 and Server 2022) and which have not
+  (Windows 10, Server 2019).
 
 ### Before you hand the image out
 
@@ -308,7 +367,8 @@ On one machine in the lab:
 dist/linux/bluefire scoreboard --key 'pick-a-round-key' --minutes 240
 ```
 
-It prints its address, for example `http://0.0.0.0:8650/`. Open that from any
+It prints its address, for example `http://0.0.0.0:8650/` (`--port` and `--listen` change it;
+`--data FILE` keeps the round across restarts). Open that from any
 machine on the lab network to see teams, images, scores, a timeline graph and
 the round timer. Scores freeze when the timer runs out.
 
@@ -349,7 +409,8 @@ packages: {deb_cache: ./debs}
 Bluefire then installs only from that folder and never contacts a repository.
 Delete the folder from the guest after the build. For Windows, use
 `packages: {msi_cache: ./installers}` with `.msi` (or silent `.exe`)
-installers named after the program.
+installers named after the program. For FreeBSD use `packages: {pkg_cache: ./pkgs}`
+with a folder of `.pkg` files; pkg then installs only from it.
 
 `bluefire plan` shows which packages a scenario will install.
 
@@ -390,7 +451,8 @@ Things worth knowing:
 
 * Penalty checks for the people, services and software you list are generated
   automatically. You do not write them.
-* `bluefire types` lists all 89 check types; [docs/CHECKS.md](docs/CHECKS.md)
+* `bluefire types` lists all 121 check types (68 for Linux, 64 for Windows, 43 for
+  FreeBSD; many work on more than one); [docs/CHECKS.md](docs/CHECKS.md)
   documents every parameter.
 * The validator reports every problem at once with file, line and column, and
   catches contradictions (for example a scored removal of a service you
@@ -418,7 +480,8 @@ dependencies are not removed.
 
 | Problem | What to do |
 |---|---|
-| `refusing to build: /etc/bluefire-practice-vm does not exist` | Working as designed. Create that file, but only inside a disposable VM. |
+| `refusing to build: /etc/bluefire-practice-vm does not exist` (Windows: `C:\bluefire-practice-vm`) | Working as designed. Create that file, but only inside a disposable VM. |
+| `scenario targets X but this machine runs Y` | Use the build for the guest's own OS (`dist/linux`, `dist/freebsd` or `dist/windows`) and a scenario whose `target.os` matches. |
 | `cannot read the engine binary` | Put `bluefire-engine` next to `bluefire`, or pass `--engine PATH`. |
 | Build stops with `inject failed` on a package | The guest could not download it. Give the VM network access for the build, or use a package cache ([section 8](#8-working-fully-offline)). Everything applied so far is undone automatically. |
 | `the built image would not start in the expected state` | A check could not be planted on this base image (the message says which and why). Remove that check or fix the base image. Nothing is left behind. |
@@ -438,17 +501,28 @@ Full detail is in [docs/TESTING.md](docs/TESTING.md). In short:
   containers, and on Debian 12 in a real virtual machine including a reboot.
   The container image used for Mint 22 identifies itself as Ubuntu 24.04, so
   Mint 22 is only confirmed that far.
-* **Windows: tested on real Windows Server 2022, not on Windows 10/11.**
+* **Windows: Windows 11 and Windows Server 2022 are tested on real machines.**
   In CI, on a real Windows Server 2022 machine, every Windows check module's
-  lifecycle passes (45 runs), and a full image build passes end to end:
-  build `windows11-easy`, scoring service installed and running, clean score
-  0, reference fix script to 75/75, penalty when an authorized administrator
-  is demoted, score kept across a service restart. Not yet run on real
-  hardware: Windows 10/11 themselves, Server 2019, the `winserver2022-medium`
-  scenario (it needs IIS and FTP installed), and a reboot of a built image.
-  Try your first image in a throwaway VM; a Vagrantfile is in `test/vm/windows/`.
-* **Desktop behaviour** (notifications, sounds, the shortcut) has not been
-  seen on a real desktop session.
+  lifecycle passes and a full image build passes end to end: build
+  `windows11-easy`, scoring service installed and running, clean score 0,
+  reference fix script to 75/75, penalty when an authorized administrator is
+  demoted, score kept across a service restart. Beyond CI, Windows 11 and Server
+  2022 images (including the domain controller scenarios) are built and played
+  as practice rounds on a Proxmox cluster (`lab/proxmox/`): build from a tools CD,
+  boot from the snapshot, Start round, play with a hardening script, read the
+  score. That is where most of the Windows 11 and Server 2022 scenarios were
+  tuned; not every scenario has been played to a recorded full score.
+  **Not** verified on real hardware: Windows 10, Server 2019, desktop toasts
+  and sounds on a real desktop session. Try your first image of any other
+  version in a throwaway VM; a Vagrantfile is in `test/vm/windows/`.
+* **FreeBSD 15: written and tested on the in-memory fake only.** Every FreeBSD
+  check fixture and `freebsd15-easy` build, fix and penalty run pass on the fake
+  host, and the FreeBSD code is built and vetted with `GOOS=freebsd`. The repo
+  has a FreeBSD practice-VM template and build script for the Proxmox lab, but
+  records no `bluefire selftest` or end-to-end run on a real FreeBSD machine.
+  Run `bluefire selftest` in a throwaway FreeBSD 15 VM before relying on it.
+* **Desktop behaviour** (notifications, sounds, the shortcut) is not recorded as
+  seen on a real desktop session on any target.
 * The tamper resistance is deliberate obfuscation plus integrity checks, not
   DRM. Someone determined, with root on the image, can still work out what is
   being checked. See the threat model in [docs/DESIGN.md](docs/DESIGN.md).

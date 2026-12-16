@@ -8,10 +8,10 @@ no network access.
 
 | Component | Binary | Runs where | Job |
 |---|---|---|---|
-| CLI | `bluefire` | author's machine and inside the guest | `validate`, `plan`, `build`, `revert`, `readme`, `key`, `schema`, `types`, `examples`, `ui`, `scoreboard`, `coverage`, `selftest` |
-| Scoring engine | `bluefire-engine` | inside the guest, as a systemd unit / Windows service / FreeBSD rc.d service | scores on an interval and on demand, writes the report, notifies, posts to the scoreboard |
-| Web builder | served by `bluefire ui` on 127.0.0.1 | author's machine | visual scenario editor, live validation, README preview, YAML import/export, autosaved drafts |
-| Scoreboard | `bluefire scoreboard` | one lab machine | receives signed score updates, shows teams, timeline, round timer |
+| CLI | `bluefire` | author's machine and inside the guest | `validate`, `plan`, `build`, `revert`, `readme`, `key`, `schema`, `types`, `examples`, `ui`, `scoreboard`, `coverage`, `selftest`, `version` |
+| Scoring engine | `bluefire-engine` | inside the guest, as a systemd unit / Windows service / FreeBSD rc.d service | scores on an interval and on demand, writes the report, serves the control page on 127.0.0.1:8640 (`engine.report_port`), notifies, posts to the scoreboard |
+| Web builder | served by `bluefire ui` on 127.0.0.1:8642 (`--port`) | author's machine | visual scenario editor, live validation, README preview, YAML import/export, autosaved drafts |
+| Scoreboard | `bluefire scoreboard` | one lab machine (port 8650, `--port` / `--listen`) | receives signed score updates, shows teams, timeline, round timer |
 
 Everything is Go, statically linked (`CGO_ENABLED=0`), with dependencies
 vendored in `vendor/`. The web UIs are plain HTML/CSS/JS embedded in the binary
@@ -59,7 +59,12 @@ routes_traffic: false
 domain: corp.internal          # Windows Server only: the lab promotes it to the first DC of this domain before the build (services.critical must list ad and dns)
 business_dirs: [/srv/media]
 packages: {deb_cache: ./debs, msi_cache: ./msi}   # FreeBSD: pkg_cache: ./pkgs
-engine: {interval: 60, notifications: true, sounds: false, scoreboard: {url: ..., round_key: ...}}
+engine: {interval: 60, notifications: true, sounds: false, report_port: 8640, stop_penalty: 5,
+         start_button: true, time_limit: 90,        # Windows start gate; minutes, score freezes at the limit
+         team_id: off, team_format: "^[0-9]{2}-[0-9]{4}$",   # off | optional | required
+         scoreboard: {url: ..., round_key: ...}}
+auto_penalties: true           # generate the penalty checks for people, services and software above
+penalty_points: 5
 vars:   {intruder: {pick_from: [mallory, drago, vex]}}   # seed picks one; use as ${intruder}
 checks:
   - id: rm-intruder
@@ -106,6 +111,11 @@ type Module interface {
 }
 ```
 
+A module whose evidence the build's final cleanup would destroy (it clears the
+event logs) may also implement `check.AfterCleanup`: the build calls
+`AfterCleanup(c)` once more after the cleanup, with the same stash, to plant
+the evidence again (`forensics.eventlog` does).
+
 A check **type** (`user.unauthorized`, `ssh.setting`, …) registers a `Type`:
 name, category, supported OSes, a parameter list (which generates its schema
 fragment and its form in the builder UI), a constructor, and **fixtures**. A
@@ -119,7 +129,7 @@ Lifecycle harness, per fixture:
 * scored type: `Inject → Check=Fail → Fix → Check=Pass → Revert → state restored`
 * penalty type: `Inject → Check=Pass → Break → Check=Fail → Revert → state restored`
 
-It runs against the in-memory fake host in `go test` (all types, both OSes) and
+It runs against the in-memory fake host in `go test` (all types, all three OSes) and
 against a real OS with `bluefire selftest` inside a disposable container or VM.
 
 `Check` semantics are uniform: **Pass means the machine is in the good state.**
@@ -133,7 +143,7 @@ groups, services (startup type *and* running state), packages, key/value policy
 stores (sysctl, secedit, auditpol, Defender preferences), the Windows registry,
 and a `Run` escape hatch. Four implementations: `linux`, `windows`, `freebsd` (pw, sysrc/service, pkg, sysctl/kldstat/chflags), and `fake`
 (in-memory, used by unit tests, the lifecycle harness, golden tests and the
-builder UI's preview). `linux` and `fake` accept a root prefix so file-based
+builder UI's preview). The fake has one constructor per target OS, so every OS's checks run in `go test` on any machine: `NewFakeLinux`, `NewFakeWindows` and `NewFakeFreeBSD` (`internal/host/fake*.go`). `linux` and `fake` accept a root prefix so file-based
 logic can also be tested against a temp directory.
 
 ### Journal
@@ -166,6 +176,7 @@ Per check, the engine keeps `last` (Pass/Fail/Unknown) and `ever_passed`.
   same key unless they are in the same group; the engine additionally scores a
   key at most once per tick (highest value wins), so a scenario that slips past
   validation still cannot double-score.
+* **forensics order**: a scoring pass reads the questions (the checks named in some `after`) last, because a pass can take over a minute and is stamped with its start time: an answer given before a fix is then always seen as given first, and a fix made while the question is unanswered is still fined.
 * **after / early_penalty**: if a check passes while a check listed in its
   `after` has never passed, a one-time ordering penalty is recorded (it models
   "you deleted the evidence before answering the forensics question").
@@ -191,7 +202,7 @@ what it checks, because the engine must be able to check it.
 | Reading forensics answers out of memory/bundle | Answers are stored only as salted PBKDF2-SHA256 hashes of the normalized answer; the engine never holds the plaintext. |
 | Editing the bundle or the engine | GCM authenticates the bundle. The bundle holds the SHA-256 of the engine binary; the engine verifies itself at start and every tick. Mismatch ⇒ `integrity` flag in the report and on the scoreboard. |
 | Editing or reading the score state | The state file is sealed (AES-256-GCM) with a key derived from the image secret, so it neither leaks check ids nor accepts edits; events inside it are HMAC-chained. A file that does not authenticate ⇒ `state-tamper` flag and the score is recomputed from live checks. |
-| Stopping the engine | Heartbeat every tick with the kernel boot id. A gap longer than 3 intervals inside one boot ⇒ `engine-stopped` flag (and an optional penalty check, `engine.running`). |
+| Stopping the engine | Heartbeat every tick with a boot id (the kernel's on Linux; a per-boot random id on FreeBSD; a constant on Windows, see D38). A gap longer than 3 intervals inside one boot ⇒ `engine-stopped` flag (and `engine.stop_penalty` points lost for each detected stop, default 0 = flag only; see D32). |
 | Clock rollback | Each tick stores wall time and boot-relative monotonic time. Wall time going backwards, or diverging from monotonic time by more than a tolerance ⇒ `clock-rollback` / `time-jump` flag. Image elapsed time is accumulated from monotonic deltas, never from the wall clock. |
 | Snapshot revert | A revert makes state go "back in time": the heartbeat sequence number the scoreboard has seen is higher than the one the image sends ⇒ `snapshot-revert` flag server-side. Without a scoreboard, a live revert shows up as a time jump (wall time advances, monotonic does not). A revert of a powered-off VM with no scoreboard cannot be detected locally; this is documented, not hidden. |
 | Answers leaking from build leftovers | Finalize removes shell histories, the scenario file, the `bluefire` builder binary, the journal, package caches it created, and truncates the logs that recorded the build (auth, apt, dpkg, journal). |
@@ -214,16 +225,16 @@ planted state is.
 
 * Build tooling: vendored Go modules; `make` builds with `-mod=vendor`.
 * Guest: packages install through the host's package manager. With
-  `packages.deb_cache` / `msi_cache` set, Bluefire installs only from that
+  `packages.deb_cache` / `msi_cache` / `pkg_cache` set, Bluefire installs only from that
   directory (apt against a temporary `file:` repository whose index Bluefire
-  writes itself; `msiexec /i` on Windows) and never opens a socket. Fill the
+  writes itself; `msiexec /i` on Windows; `pkg repo` over the `.pkg` files on FreeBSD) and never opens a socket. Fill the
   cache once on a networked machine with `apt-get install --download-only`.
 * Engine, report and scoreboard use only loopback or the lab LAN.
 
 ## 8. Planted "malware"
 
 Every backdoor module plants an inert stand-in: listeners bind to 127.0.0.1 (or
-`lab_subnet` when the scenario sets one) and do nothing but hold a socket; the SUID
+`bind_addr` when the scenario sets one) and do nothing but hold a socket; the SUID
 "shell" is a copy of `/bin/true`; the PAM hook runs a script that is only
 `exit 0`; the preloaded library contains no code (see DECISIONS D20). Each is labelled `INERT TRAINING ARTIFACT` in the answer key and is
 removed by `Revert`.
@@ -231,6 +242,6 @@ removed by `Revert`.
 ## 9. Safety interlock
 
 `bluefire build --apply` and `selftest` refuse to run unless
-`/etc/bluefire-practice-vm` (Linux) or `C:\bluefire-practice-vm` (Windows)
+`/etc/bluefire-practice-vm` (Linux and FreeBSD) or `C:\bluefire-practice-vm` (Windows)
 exists. Creating that file is the author's statement that the machine is
 disposable. This prevents planting vulnerabilities on a real workstation by accident.

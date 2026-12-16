@@ -1,0 +1,220 @@
+# Changelog
+
+This file logs what changed in bluefire: the scoring engine, the check kinds, the scenarios, the Proxmox practice-round pipeline (lab/proxmox) and the docs. Newest first, grouped by date. Each line is one change in plain words and ends with the short commit hash. Dates are git author dates, so some merge or rebase commits show up on a different day than they landed on main, and lines inside a date follow the order of `git log` (not strictly by time). Work that is not on main yet is listed first, under Pending.
+
+## Pending (not on main yet)
+
+- (pending) PR #8, open: https://github.com/IRIT-able/bluefire/pull/8 (branch `fix/win-build-retries` on the fork). Defender cmdlets (Set-MpPreference and the exclusion cmdlets) are retried up to 4 times, 15 s apart, while the Defender service restarts; a platform update mid-build used to fail the build. `6149eff`
+- (pending) PR #8: the `win.bits_job` notify command now has its inner quotes escaped as `\"` for bitsadmin; Windows PowerShell 5.1 passed them bare, so a job name with spaces split the script path and the build failed. `ab9baa5`
+- (pending) Branch `blind-1` on origin, no PR yet. Five new blind scenarios: winserver2022-harbour-hard, windows11-vellum-hard, debian12-larkspur-hard, mint21-ledger-hard and freebsd15-skyline-hard, with the engine support, check kinds, fixtures, tests, README/key goldens and regenerated schema and check docs they need. `0b48042`
+- (pending) `blind-1`: the two Linux scenarios got their config file ordering fixed (debian12-larkspur-hard, mint21-ledger-hard). `b61b80b`
+- (pending) `blind-1`: two freebsd15-skyline-hard checks matched the stock config and were fixed; a new test checks that every line-backdoor check passes once its plant is undone. `b88830f`
+- (pending) `blind-1`, internal/host: a new `xattr` policy store (extended attributes) on Linux and FreeBSD; on Windows a `dcsync` store (replication rights on the domain, for DCSync), a `gpobump` step that makes a domain policy apply a changed Registry.pol, and hidden logon tasks whose action is a COM handler. The fake hosts learned the matching files, services and commands (logger, ss, last, sockstat, newaliases). Part of `0b48042`.
+- The `blind-1` scenarios are for blind testing: the hosts running them must not read their yaml. Do not copy `scenarios/*-hard.yaml` from this branch onto a practice VM.
+
+## 2026-12-16
+
+PR #6 (Linux pipeline) was merged on 2026-12-15; its commits carry dates on both days.
+
+**Docs**
+
+- Agent hand-off: added AGENTS.md (rules, commands, do-not-commit list), CHANGELOG.md, one pipeline runbook (`lab/proxmox/RUNBOOK.md`, replacing PVE.md, PVE-LINUX.md and HANDOFF.md, which are now pointers), and `docs/HANDOFF-TO-NEW-AGENT.md`. Fixed stale counts and lists in README, CONTRIBUTING, TODO, DESIGN, DECISIONS, NEW_CHECK and TESTING (29 scenarios, 121 check kinds, FreeBSD, Windows 11 and Server 2022 verified in practice rounds). (pending, docs PR)
+- `.gitignore` now covers `lab/proxmox/vms`, `rounds`, `results.ndjson`, `pve.json`, `practice-vms.json`, coach keys, installers and logs; `pve.example.json` and `pve-linux.example.json` show the config shape. `pve.json` was committed earlier and is still tracked (see the hand-off doc).
+- Pipeline scripts no longer carry an example IP address, a node name default or a Claude-skill reference in messages (`pve.ps1`, `pvel.ps1`, `pve-screen.py`). (pending, docs PR)
+
+**Engine**
+
+- Build modules can now re-plant evidence after the final cleanup (`check.AfterCleanup`); the event-log forensics check uses it because the cleanup cleared the Application log and took the planted event with it. Also fixes the WinRM policy value name in relay-hard. `3f4cddc`
+- A scoring pass now reads forensics questions (checks named in an `after`) last. `8aa160c`
+
+**Check kinds**
+
+- New `win.bits_job`: a BITS job retries a download from a closed local port and runs an inert script as its notify command; it scores when the job is removed. `81722f8`
+- Harder Windows kinds: forensics.ads, forensics.eventlog, win.unquoted_service_path, win.service_permissions, win.ps_profile, win.root_cert, win.ad_spn, win.ad_adminsdholder, and an unconstrained-delegation flag for win.ad_account. The fake host learned sc sdset/sdshow, certutil and eventcreate. `c8705a8`
+- New FreeBSD kinds: rc.conf, loader.conf, periodic, pf, doas, kld and chflags. `110800c`
+- Existing Unix-generic kinds now work on FreeBSD too. `48bfd5a`
+- Left the Linux and Windows answer-key text as it was after the FreeBSD kinds. `7bddd09`
+
+**Scenarios**
+
+- New windows11-survey-hard: a surveyors' workstation with a force-installed browser extension, Office macro policies, Winlogon Shell persistence, a machine-wide PowerShell profile, a rogue root CA, a weak service DACL and an unquoted service path. `5a53be9`
+- survey-hard: Chrome is required by the README, so it is installed and scored; the Chrome DevTools check was replaced by Edge SmartScreen turned off by policy. `efcf011`
+- New winserver2022-dc2-hard: a water-board domain controller with a Kerberoastable user, unconstrained delegation, an AdminSDHolder backdoor, a weak service DACL, an unquoted service path, a PowerShell profile and a rogue root CA. `27846da`
+- relay-hard: plant a maximum password age of 999, not 0, because secedit refuses 0. `04293f0`
+- New winserver2022-relay-hard: a freight relay server with registry-only persistence and hardening traps (Winlogon Userinit, netsh helper, AppInit/AppCert DLLs, SilentProcessExit, Defender exclusion, WinRM/RDP/NTLM settings); forensics answers live only in the registry. `da53aeb`
+- relay-hard: added a BITS persistence job. `90662ff`
+- New freebsd15-easy, with README and key goldens and an end-to-end test. `d42cde3`
+
+**Proxmox pipeline**
+
+- Round start on FreeBSD: call python3 by full path, because the guest agent's PATH lacks /usr/local/bin. `261f3f6`
+- Windows 11 guests: a command is run again (up to 3 tries) when the guest agent forgot it, and file writes retry while the agent is briefly down; two Win11 round starts had failed on this. `33cf4a3`
+- The student's scheduled task can now be created on a VM that was already hardened once (a Lsa credential setting is lowered while the task is made, then restored). `e775ccd`
+- Round start retries the report fetch up to 5 times when the guest agent drops out for a moment; before, a round could end without its report with the VM still marked ready. `dd3920a`
+- Domain controller relaunch writes the password to a new temp file name each try, so a stuck open file no longer causes dozens of failed retries. `3d45840`
+- Round start waits up to 40 minutes for the forensics report job (was 20) on the busy shared node. `3690b9b`
+- Round start reverts and boots a second time when the first boot after the snapshot revert hangs. `d54631f`
+- Domain controller builds now finish: after the promotion reboot the host re-registers the launch task as the domain student and adds it to Domain Admins. `233bece`
+- Linux rounds on FreeBSD: the toolkit comes by CD and the guest writes files in pieces under 1.2 KB. `a62d783`
+- Linux rounds on FreeBSD: student jobs run through daemon(8), engine calls use fetch and python, and the toolkit sits in a freebsd/ folder. `1d9d15b`
+- Linux pipeline: FreeBSD practice VMs (FreeBSD tools CD, build probe, launcher kick). `6cad344`
+- Linux rounds: paste 2 copies the toolkit branch again, so fixes made after paste 1 are played. `226f93d`
+- Linux rounds: the askpass helper lives in ~/.cache because Debian mounts /run noexec. `927b0bc`
+- Linux rounds: the Forensics Questions are answered automatically before the hardening run. `c3be845`
+- Linux rounds: paste 1 runs recon.sh and saves recon.txt. `2e1b6d5`
+- Linux pipeline: FreeBSD 15 template (bsdinstall, UFS, Xfce and LightDM) and a fix to the cpBranch lookup. `32ae615`
+
+**Windows host**
+
+- BITS jobs are created and removed as SYSTEM through a one-shot scheduled task, because BITS refuses jobs for an account with no interactive logon (the build runs as a batch task). `25f2319`
+
+**Linux/FreeBSD**
+
+- host: run dconf directly as the user instead of through runuser and env. `8101040`
+- Makefile `freebsd` target, FreeBSD tools-CD build script and docs. `77f3377`
+
+## 2026-12-15
+
+PR #6 merged (Linux pipeline: Linux and FreeBSD practice VMs on the Proxmox pipeline).
+
+**Docs/CI**
+
+- gofmt applied to the six files the CI format check flagged (also unformatted on main). `f39d1cd`, `11f944e`
+
+**Scenarios**
+
+- Scenario format gains a `freebsd` target, pf and ipfw firewalls, and a pkg cache. `6588429`
+
+**Proxmox pipeline**
+
+- A build counts as failed for a missing launch task only after 3 probes in a row; one missed probe during the rename reboot had failed a Win11 build that then finished. `e3a29f5`
+- Linux rounds get a local toolkit branch through the guest agent and a private scenario folder. `88eb7c2`
+- Linux pipeline: console screenshots, Ubuntu 24.04 reboot handling, student jobs under /run. `f8a958f`
+- Linux pipeline: fixes found by the first template build and round on the cluster. `c7d8e4e`
+- Linux practice VMs (pvel.ps1) run on the same pipeline as the Windows ones. `4940217`
+
+**Linux/FreeBSD**
+
+- host: FreeBSD 15 implementation and a fake FreeBSD host. `c44ff2b`
+
+## 2026-12-14
+
+Start-gate branch merged: domain controller scenarios, real forensics files, Chrome by default.
+
+- Domain controller scenarios, real forensics files, and Chrome installed by default. `ebf7208`
+
+## 2026-12-11
+
+The start-gate branch was merged into linux-host (one conflict in lab/proxmox/pve.json).
+
+**Engine**
+
+- Feature checks read Win32_OptionalFeature (seconds) and fall back to DISM; Get-WindowsOptionalFeature took 164 s after removals pending a reboot and left no-telnet and no-tftp unknown. `5002f06`
+- A feature enable falls back once to dism.exe /enable-feature /all when the cmdlet fails or times out. `f42f08f`
+
+**Windows host**
+
+- Tools CD: Windows Update is paused only while bluefire builds, because a cumulative update installed mid-build pended a reboot and broke later feature injects. Start values are restored on every exit path. `ee8655c`
+- Tools CD: Defender excludes the build folder and process only while bluefire builds, because its cloud scan killed new builds. Removed on every exit path. `dd57fbe`
+
+**Proxmox pipeline**
+
+- Round settle waits until every background window but the Defender scan has finished; the report fetch tolerates notepad closing itself. `57790f8`
+- Collected cp-log and CP-Errors are plain text (PowerShell 5.1 Get-Content -Raw had serialized extra properties). `dc873d4`
+- Result collection allows 10 minutes, since the coach debug view runs a full scoring pass. `a010fb6`
+
+## 2026-12-10
+
+**Engine**
+
+- Windows: starting a service first allows its disabled dependencies (Server 2022 upnphost needs SSDPSRV). `a2792d7`
+- Installer lookup ignores spaces and punctuation (Google Chrome, FileZilla Server). `5be92b0`
+
+**Scenarios**
+
+- 12 new hard Windows scenarios (9 Server 2022, 3 Windows 11) with doc goldens; the fake host knows the new old-version installers. `5be92b0`
+- Win11 design: plant Defender real-time off through the policy registry value, since the normal setting does not plant on Windows 11. `1041da9`
+- Nmap is planted as a portable archive in Downloads, not an install; the free installer runs Npcap's, which cannot install silently (a build hung 20 minutes). `e8f5b5d`
+
+**Proxmox pipeline**
+
+- The practice-round pipeline: templates, parallel builds checked through the guest agent, automated rounds (start gate, pastes run as the student, score and misses to results.ndjson) and a live dashboard. `dd8e77c`
+- The pool runs 3 VMs at once, 6 cores and 16 GB each; watch shows running x/3. `876ffae`
+- Pool caps are 500 GB declared disk, 14 cores and 56 GB RAM, kept in pve.json; watch shows pool use and real storage space. `dc70406`
+- Watch: rounds played by another host are logged to results.ndjson when they end and marked "other host". `205fb80`
+- A student job whose wrapper died stops the wait instead of hanging; results use the main run's cp-log. `9b498b0`
+- Exec-status polling rides out a guest agent that drops for a moment. `5af16ae`
+- Invoke-PveRun accepts a config already in the round folder. `53dcd81`
+- Wait-PveStudentJob: fixed a PowerShell syntax error (try used inside parentheses). `c3987d7`
+- Watch: no flicker; each frame is one ANSI write, cut to the window height, and the cursor is restored on Ctrl+C. `517dae0`
+- Watch: live countdown and update time on the top line; guest-agent checks run in background threads, so a refresh takes under a second instead of 9. `1f22175`
+- Watch: VMs grouped by activity (rounds, building, running, off), one block per VM with scenario and owner. `548ae82`
+- Watch: pool cores show 0, not blank, when nothing runs. `a65be1d`
+- Watch: shows build and round details for VMs made by another machine's pipeline. `ebe8f3a`
+- Watch relaunches itself in PowerShell 7 from 5.1; scripts are saved with a BOM so 5.1 reads them. `cbf5feb`
+- Watch: shows the host side of a round (reverting, waiting for the engine, CP-Run, settling) and how long each step took. `656fd76`
+- An unresponsive guest agent during CP-Run now means "not done yet", not a failed round. `b50e89e`
+- The Proxmox pipeline can run on a Linux host (paths overridable, xorriso for ISOs, host binary selection). `4c7e179`
+
+**Docs/CI**
+
+- PVE.md: templates are fresh installs on the cluster, not vmdk imports. `8648241`
+
+## 2026-12-08
+
+Branches feat/win-backdoor-svc, feat/win-backdoor-net, feat/win-notify, feat/round-mechanics and feat/tamper-portable were merged into feat/start-gate.
+
+**Engine**
+
+- Time-limit the check commands so a hung one cannot freeze scoring. `f20f2f1`
+- Serve the last report without waiting for a scoring pass. `dc30e33`
+- A slow scoring pass is no longer read as a stopped engine. `4975542`
+- Start gate: the round clock is held until Start round is pressed. `1476380`
+- Round mechanics: time_limit is enforced (score freeze and warnings), team_id modes, report polish. `5f386a1`
+- Tamper detection tolerates legitimate clock steps, copies and Fast Startup. `deecfe9`
+- An unreadable policy value is scored Unknown instead of not fixed. `b8ca8c7`
+
+**Check kinds**
+
+- New `program.outdated` check for Windows targets. `58d63b6`
+- New inert backdoor checks `win.renamed_tool` and `win.listener`. `bf964d4`
+- New inert backdoor checks `win.service_backdoor` and `win.ifeo_debugger`. `b5aad12`
+- Listener check uses one generic port query; a failed read is Unknown. `4a0ba35`
+
+**Scenarios**
+
+- Four new -hard Windows scenarios with doc goldens; goldens kept LF so the docs test passes on Windows. `6650cd4`
+
+**Windows host**
+
+- Answer each system query once per scoring pass. `c4741ab`
+- Find msi_cache installers case-insensitively. `720e2e8`
+- Toast notification with sound in the logged-on user's session, with msg.exe as fallback. `ef3b4f5`
+- Fake Windows host: programs match by display name, like the real host. `ab56f6b`
+
+**Docs/CI**
+
+- README scenarios and Windows toast, decision D39, TODO ticks, TESTING note. `a446ec9`
+- Regenerated schema and check docs for team_id and team_format. `b961c04`
+- TODO: solo practice is the default; team ID and multi-image rounds are opt-in. `c3febfb`
+- TODO: realism roadmap (round mechanics, lived-in images, more Windows and Server vulnerability and forensics types). `f0716bf`
+- TODO: Windows app updates, random apps and games, inert malicious files and backdoors. `116c52f`
+
+## 2026-11-28
+
+- Full check catalog, Windows support, builder UI, scoreboard and coverage. `3babc4a`
+- Windows service fixes: wait for a service to settle before stopping it, fix uninstall command quoting, register the service without stray quotes and report start failures, set the engine folder ACL on folders only. `e0087d3`, `e597ced`, `a67e3a7`, `9469f46`
+- CI runs the full Windows image build end to end; the Windows e2e now scans data files, not the engine binary, for plaintext check definitions; docs record the Windows Server 2022 selftest and image build passing. `9148c97`, `a2dffda`, `95003fa`, `21671a0`
+
+## 2026-11-27
+
+- M1: schema, validator, plan, engine, report and the first checks. `1447036`
+
+## How to add an entry
+
+- Add a line under today's date in the same commit as the change. Create the date heading if it is not there; the newest date goes on top.
+- One line, plain words: what changed and why it matters.
+- The short hash goes in after the merge. Before that, use the PR number.
+- Unmerged work goes in "Pending (not on main yet)" and is marked "(pending)". Move it into the dated history when it merges.
+- Never put IP addresses, host names, token ids, passwords or competition data in an entry. Say "the cluster" or "the node".
+- Do not mention AI tools and do not add co-author lines.

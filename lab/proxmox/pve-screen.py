@@ -88,7 +88,7 @@ def png(path, w, h, rgb_rows):
 
 
 def main():
-    vmid, out = sys.argv[1], sys.argv[2]; node = sys.argv[3] if len(sys.argv) > 3 else 'Focusrite'
+    vmid, out = sys.argv[1], sys.argv[2]; node = sys.argv[3] if len(sys.argv) > 3 else json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pve.json')))['node']
     p = api('POST', f'/nodes/{node}/qemu/{vmid}/vncproxy', {'websocket': 1})
     q = urllib.parse.urlencode({'port': p['port'], 'vncticket': p['ticket']})
     ws = WS(os.environ['PVE_HOST'], f'/api2/json/nodes/{node}/qemu/{vmid}/vncwebsocket?{q}',

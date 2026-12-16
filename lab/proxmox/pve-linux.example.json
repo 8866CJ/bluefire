@@ -1,0 +1,13 @@
+{
+  "node": "<proxmox node name>",
+  "storage": "<storage for VM disks>",
+  "isoStorage": "<storage that holds ISOs>",
+  "pool": "colby-linux",
+  "net": "e1000e,bridge=<bridge>,tag=<vlan>",
+  "templates": { "debian12": 0, "ubuntu2204": 0, "ubuntu2404": 0, "mint213": 0, "mint22": 0, "freebsd15": 0 },
+  "memoryMB": 6144,
+  "cores": 4,
+  "runningLimit": 3,
+  "cpBranch": "",
+  "cpBranchBsd": ""
+}

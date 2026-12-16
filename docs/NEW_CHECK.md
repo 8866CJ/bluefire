@@ -7,7 +7,8 @@ world-readable private SSH host key.
 ## 1. Pick a file
 
 Checks live in `internal/checks/`, one file per category. Add yours to the
-file that fits (here `files2.go`) or create a new one.
+file that fits (here `files2.go`) or create a new one. FreeBSD-only checks live
+in the `bsd_*.go` files, Windows ones in `windows*.go` and `forensics_win.go`.
 
 ## 2. Write the module (the four functions)
 
@@ -69,6 +70,9 @@ Rules that keep checks honest:
   the same shape; it just registers with `Penalty: true` and negative points.
 * Planted "malware" must be inert. Say why in `Desc.Inert`; it is printed in
   the answer key.
+* If the build's final cleanup (it clears the event logs) would destroy your
+  evidence, also implement `check.AfterCleanup` (`AfterCleanup(c *Ctx) error`): the
+  build calls it once more after the cleanup with the same `c.Stash`.
 
 ## 3. Register it, with a fixture
 
@@ -93,8 +97,17 @@ func init() {
 }
 ```
 
+`OS` is one of the lists in `util.go`: `linux`, `windows`, `freebsd`, `unix` (Linux and
+FreeBSD) or `allOS`. A fixture with `OS: ""` runs on every OS the type lists; give
+OS-specific fixtures `OS: "linux"` and so on. `alsoBSD(fixtures...)` copies each Linux
+fixture as a FreeBSD one when it holds unchanged. The test fails if a type claims an OS
+for which it has no fixture. Optional fixture fields: `Restore` (undoes `Break`,
+so the harness also checks "penalty cleared"), `FakeOnly` (the fixture needs
+something a real host cannot offer; `selftest` skips it) and `KeepsFix` (the fix is a
+lasting change that `Revert` should not undo).
+
 `Register` panics if the type has no fixture (and, for a penalty type, no
-`Break`), so an untested check cannot be shipped.
+`Break`; for a scored type, no `Fix`), so an untested check cannot be shipped.
 
 ## 4. Run the harness
 
@@ -104,13 +117,22 @@ go test ./internal/checks -run TestLifecycleAllTypes/ssh.host_key_perms
 
 The harness runs `Inject → Check (must fail) → Fix → Check (must pass) →
 Revert → Revert again` on the fake machine and compares the machine before
-and after, so a Revert that leaves anything behind fails the test. Then run it
-on a real system in a disposable container:
+and after, so a Revert that leaves anything behind fails the test. There is one
+fake per target OS: `host.NewFakeLinux`, `host.NewFakeWindows` and
+`host.NewFakeFreeBSD` (`internal/host/fake*.go`); a check that supports all three
+runs on all three. A subtest is named `type/fixture/os`.
+
+Then run it on a real system. For Linux, in a disposable container:
 
 ```
-make linux && cp dist/linux/* bin/
+make linux && mkdir -p bin && cp dist/linux/* bin/
 ONLY=ssh.host_key DOCKER="sudo docker" test/docker/run.sh ubuntu:22.04
 ```
+
+For a Windows or FreeBSD check, copy `dist/windows/bluefire.exe` or
+`dist/freebsd/bluefire` into a throwaway VM, create the marker file
+(`C:\bluefire-practice-vm` or `/etc/bluefire-practice-vm`) and run
+`bluefire selftest --only <type-prefix>`. CI does this for Windows only.
 
 ## 5. Regenerate the schema and catalog
 

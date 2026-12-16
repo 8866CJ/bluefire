@@ -4,7 +4,7 @@ One entry per decision: the choice, what else was considered, and why.
 Deviations from the original spec are marked **DEVIATION**.
 
 ## D1. Language: Go, two static binaries
-- **Choice:** Go 1.27, `CGO_ENABLED=0`, cross-compiled for linux/amd64 and windows/amd64.
+- **Choice:** Go 1.27, `CGO_ENABLED=0`, cross-compiled for linux/amd64, windows/amd64 and freebsd/amd64 (`make build`).
 - **Considered:** Rust (static too, slower to iterate, Windows service + cross-compile needs more setup); Python (needs an interpreter on every guest, hard to ship offline, source is readable so the answer key leaks); PowerShell + Bash pair (two codebases, the Dark-Blue problem).
 - **Why:** one codebase, one file to copy into a guest, trivial cross-compilation, standard library covers HTTP, crypto, embedding.
 
@@ -23,7 +23,7 @@ Deviations from the original spec are marked **DEVIATION**.
 ## D5. Semantic host interface instead of shelling out from checks
 - **Choice:** checks call `host.Host` (users, services, packages, files, policy stores, registry).
 - **Considered:** checks run commands directly and tests mock an executor.
-- **Why:** one check implementation can serve Linux and Windows; the in-memory fake host lets every module's full lifecycle run in `go test` on any machine, including Windows modules on Linux.
+- **Why:** one check implementation can serve Linux, Windows and FreeBSD; the in-memory fake host lets every module's full lifecycle run in `go test` on any machine, including Windows modules on Linux.
 
 ## D6. Fixtures are mandatory
 - **Choice:** a check type cannot register without at least one fixture providing `Fix` (and `Break` for penalty types).
@@ -35,7 +35,7 @@ Deviations from the original spec are marked **DEVIATION**.
 - **Why:** one state machine, one harness, and the scenario (not the code) decides whether a fact is scored or a penalty — required because the same software is required on one image and prohibited on another.
 
 ## D8. Safety interlock marker file
-- **Choice:** `build --apply` and `selftest` need `/etc/bluefire-practice-vm`.
+- **Choice:** `build --apply` and `selftest` need `/etc/bluefire-practice-vm` (`C:\bluefire-practice-vm` on Windows).
 - **Why:** the tool deliberately weakens a machine; running it on a real workstation by mistake must be hard.
 
 ## D9. Tamper resistance is obfuscation plus authenticated state, and says so
@@ -73,7 +73,7 @@ Deviations from the original spec are marked **DEVIATION**.
 - **Considered:** privileged containers (would let a sysctl test change the test machine's kernel settings); VMs only (slow, large downloads).
 - **Why:** safe on a developer's or CI machine, fast, and it still exercises real users, packages, services, PAM, UFW and MariaDB.
 
-## D17. **DEVIATION** — Windows support is implemented but not run on real Windows
+## D17. **DEVIATION** — Windows support is implemented but not run on real Windows (historical: superseded by D34, D35 and D40)
 - **Why:** no Windows image, Vagrant or working VirtualBox was available where this was built. See docs/TESTING.md for exactly what was and was not exercised. The Vagrantfile and CI job exist so the first real run is one command.
 
 ## D18. Forensics answers come from scenario variables, not from probing the host
@@ -99,9 +99,10 @@ Deviations from the original spec are marked **DEVIATION**.
 ## D23. **DEVIATION** — "IIS FTP anonymous write" is scored on anonymous authentication being enabled
 - **Why:** write permission in IIS FTP is an authorization rule per site and path; a reliable generic check would need the site layout. Disabling anonymous authentication is the fix teams actually apply. `win.registry` and `config.setting` cover site-specific cases.
 
-## D24. Firewalls other than UFW are detected, not scored
+## D24. Firewalls other than UFW are detected, not scored (except FreeBSD's pf)
 - **Choice:** naming `nftables`, `firewalld` or `iptables` makes every UFW check a validation error and prints a warning that no firewall checks are available; the README states the named firewall.
 - **Why:** the spec asks to detect and report; scoring three more firewall back ends was out of proportion.
+- **Update (FreeBSD target, D41):** `firewall: pf` is scored with `bsd.pf_enabled`, `bsd.pf_required_rule` and `bsd.pf_extra_rule`. `ipfw` is accepted and named in the README but, like the Linux ones, has no checks. The UFW checks stay Linux-only.
 
 ## D25. `package.outdated` needs the old version to be installable
 - **Why:** offline there is no archive of old versions; the author provides it through the deb cache. Inject fails with a clear message otherwise.
@@ -149,11 +150,11 @@ An outside review of the finished code (28 findings) led to these changes:
 
 ## D34. Update to D17: Windows check modules now run on real Windows
 - After publishing, the CI `windows` job ran `bluefire selftest` on a real Windows Server 2022 machine. 43 of 45 lifecycles passed on the first run; three defects were fixed and all 45 pass.
-- Still not run on real Windows: a full image build, the engine as a service, and Windows 10/11.
+- Still not run on real Windows (at that date): a full image build, the engine as a service, and Windows 10/11. D35 and D40 update this.
 
 ## D35. Full Windows image build verified on Windows Server 2022
 - CI now builds `windows11-easy` end to end on a real Windows Server 2022 machine (see docs/TESTING.md). Two more defects were found and fixed: the engine folder's permissions were being reset file by file, which left the service unable to start, and the service's registered command line carried stray quotes.
-- Windows 10/11 and Server 2019 remain unverified on real machines.
+- Windows 10/11 and Server 2019 remained unverified on real machines at that date; see D40 for Windows 11.
 
 ## D36. Long Windows scoring passes; start gate
 - **Last report without the lock:** the control page and `/api/report` read the last report through an atomic pointer. A pass holds the engine lock for its whole run, which on Windows 11 took about the whole interval, so the page never answered.
@@ -188,3 +189,17 @@ Teams copy the same image to their own machines, so hardware, MAC, time zone and
 ## D39. A failed policy read is Unknown, not not-fixed
 - A policy read (Defender preference, appcmd, secedit) that fails with anything other than `host.ErrNotExist` makes the check Unknown, which keeps the last known state. Only `ErrNotExist` means "not set" and scores as not fixed.
 - Reason: on a real practice round a busy Defender (0x800106ba) right after hardening made the read fail, the check scored Fail, and a fixed item dropped for a pass. A failing appcmd or secedit did the same.
+
+## D40. Update to D17, D34 and D35: Windows 11 and Server 2022 run in practice rounds
+- Since 2026-12-10 Windows 11 and Windows Server 2022 images (including the domain controller scenarios) are built and played as practice rounds on a Proxmox cluster (`lab/proxmox/`): a tools CD and a scenario CD build the image, it is shut down and snapshotted, and each round reverts, boots, presses Start round, and runs a hardening script as a student. That exercises booting a built image (the engine starting by itself) and the start gate.
+- Long builds on these images found fixes recorded in git: Windows Update is paused only while a build runs, a feature enable falls back to `dism.exe`, BITS jobs are created as SYSTEM through a one-shot task, and the Nmap installer was replaced by a portable archive because Npcap's installer cannot run silently.
+- Still not run on real machines: Windows 10, Server 2019. Desktop toasts and sounds are not recorded as seen on a real desktop.
+
+## D41. FreeBSD 15 is a third target
+- **Choice:** `target.os: freebsd` with its own host implementation (`pw`, `sysrc`/`service`, `pkg`, `sysctl`, `kldstat`, `chflags`), an rc.d script for the engine (`bluefire_engine`, run under `daemon(8)` so it restarts), `pkg_cache` for offline installs, `pf`/`ipfw`/`none` for `firewall`, and BSD-specific check types (`bsd.*`: rc.conf, loader.conf, periodic, pf, doas, kld modules, chflags). Many Linux check types also run on FreeBSD (the catalog marks each type's OS list). `make freebsd` builds `dist/freebsd/`. The scenario `freebsd15-easy` ships with it.
+- **Considered:** treating FreeBSD as "Linux with different paths". Rejected: users, services, packages and the boot id all differ (FreeBSD has no kernel boot id, so the engine writes a random one under `/var/run` each boot).
+- **Status:** tested on the in-memory FreeBSD fake and cross-compiled and vetted with `GOOS=freebsd`. No `selftest` or end-to-end run on a real FreeBSD machine is recorded in this repo (see docs/TESTING.md). Desktop notifications are not implemented on FreeBSD.
+
+## D42. `check.AfterCleanup` and read order
+- **Choice:** a module can implement `check.AfterCleanup` to plant its evidence again after the build's final cleanup (which clears the event logs). `forensics.eventlog` uses it. Separately, the engine reads every check that another check's `after` names (the forensics questions) last in each pass.
+- **Why:** the cleanup took the planted Application-log event with it; and on a slow pass (over a minute on a domain controller) a question answered just before a fix was seen as answered after it and fined.

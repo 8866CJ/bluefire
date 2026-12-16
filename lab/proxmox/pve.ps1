@@ -34,7 +34,7 @@ function Get-PveToken {
   "$id=$sec"
 }
 function Get-PveUrl {
-  $h = Get-PveEnv PVE_HOST; if (-not $h) { throw 'set PVE_HOST (e.g. 192.168.86.42)' }
+  $h = Get-PveEnv PVE_HOST; if (-not $h) { throw 'set PVE_HOST (the cluster address)' }
   if ($h -notmatch '^https?://') { $h = "https://${h}:8006" }
   $h.TrimEnd('/')
 }

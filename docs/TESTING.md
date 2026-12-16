@@ -4,13 +4,17 @@
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Unit, golden, end-to-end on the in-memory host | `make test` | validator and line numbers, scoring rules (requires, groups, dedupe, ordering fines, Unknown), tamper detection, sealing, README/answer-key output, every check module's full lifecycle on Linux and Windows fakes, all shipped scenarios build to exactly 0 points on several seeds, reproducible builds, builder round trip, scoreboard, coverage |
+| Unit, golden, end-to-end on the in-memory hosts | `make test` (runs `go vet` for Linux, Windows and FreeBSD first) | validator and line numbers, scoring rules (requires, groups, dedupe, ordering fines, Unknown), tamper detection, sealing, README/answer-key output, every check module's full lifecycle on the Linux, Windows and FreeBSD fakes, all 29 shipped scenarios build to exactly 0 points on several seeds (and their README and answer key match the goldens), reproducible builds, builder round trip, scoreboard, coverage |
 | Fuzzing | `make fuzz` | no input can crash the scenario loader; every rejection carries a positioned diagnostic |
-| Real Linux, containers | `test/docker/run.sh <base> [scenario fix-script]`, `test/docker/all.sh` | every Linux check module against the real OS (`bluefire selftest`), then build → 0 points → reference fix script → full marks → stop a critical service → penalty |
+| Real Linux, containers | `test/docker/run.sh <base> [scenario fix-script]`, `test/docker/all.sh` (the six bases CI also runs) | every Linux check module against the real OS (`bluefire selftest`), then build → 0 points → reference fix script → full marks → stop a critical service → penalty |
 | Real Linux, scoreboard and coverage | `test/docker/m5.sh` | an image reports to the scoreboard, coverage mode reports a fix script as 100 %, scoring continues with the scoreboard gone |
 | Real Linux, virtual machine | `test/vm/qemu.sh <cloud-image> <scenario> <fix-script>` | the same in a real VM, plus a reboot: the engine restarts by itself and keeps its score |
 | Windows registry API | Wine, `bluefire.exe selftest --no-accounts --only win.…` | the registry-backed Windows checks against a real Win32 registry implementation |
-| Real Windows | CI job `windows` (Server 2022): `selftest` and `test/windows/e2e.ps1`; `test/vm/windows/Vagrantfile` | every Windows check module's lifecycle and a full image build end to end |
+| Real Windows | CI job `windows` (Server 2022): `bluefire selftest` and `test/windows/e2e.ps1`; `test/vm/windows/Vagrantfile` | every Windows check module's lifecycle and a full image build end to end |
+| Real Windows 11 / Server 2022, practice rounds | `lab/proxmox/` scripts (Proxmox cluster; run by hand, not in CI) | images built from tools and scenario CDs, booted from the snapshot, Start round pressed, a hardening script played, the score and the coach debug view collected. Evidence is the lab scripts and git history; the per-round results files are not in git |
+| Real FreeBSD | none recorded | `bluefire selftest` exists for FreeBSD but no run on a real FreeBSD machine is recorded here |
+
+CI (`.github/workflows/ci.yml`) runs the unit layer (`make test`), the fuzzer, the Linux container harness for six bases and the real-Windows job on every push and pull request (jobs `test`, `linux-targets`, `windows`). The `test` job also checks that `schema/scenario.schema.json` and `docs/CHECKS.md` are current (`make docs` then `git diff --exit-code`), that `gofmt` is clean, that the vendored modules build offline, and cross-compiles for Linux, Windows and FreeBSD.
 
 The doc goldens in `internal/docs/testdata` are pinned to LF by `.gitattributes`, so `internal/docs` passes on Windows checkouts with `core.autocrlf=true`.
 
@@ -39,7 +43,7 @@ against real tools but not against a real desktop session.
 
 ## Results recorded for this release
 
-See `test/out/final/*.log` for the raw logs of the last full run.
+The Linux, Wine and Windows Server 2022 rows are from the last full run (2026-11-28, 89 check types then; the catalog now has 121, so selftest runs more fixtures on a fresh run). The raw logs were in `test/out/final/*.log`, which is not committed (`/test/out/` is in `.gitignore`).
 
 | Target | Where | Module lifecycle (`selftest`) | End-to-end scenario |
 |---|---|---|---|
@@ -52,7 +56,8 @@ See `test/out/final/*.log` for the raw logs of the last full run.
 | Linux Mint 22 | container (see note) | 81 / 0 / 2 | `mint22-ftp-hard`: 0 → 161/161 → 155 after stopping vsftpd |
 | Windows registry checks | Wine | 11 passed, 0 failed | not applicable |
 | Windows Server 2022 | GitHub Actions runner (real Windows) | 45 passed, 0 failed, 2 skipped | `windows11-easy`: service running, 0 → 75/75 → 70 after demoting an administrator; 70 after a service restart |
-| Windows 10/11, Server 2019 | not run | not run | not run (fake-host tests only) |
+| Windows 11, Server 2022 (incl. domain controllers) | Proxmox VMs, practice rounds | no selftest log recorded | built and played from 2026-12-10 on; per-round scores are kept by the lab scripts (not in git), so no score is recorded here and not every scenario is known to have reached full marks |
+| Windows 10, Server 2019 | not run | not run | not run (fake-host tests only) |
 | FreeBSD 15 | not run | not run | not run: fake-host lifecycle of every FreeBSD fixture and `freebsd15-easy` end to end on the fake (0 → full marks → penalty) only |
 
 The two skipped fixtures are `package.outdated` and `browser.not_snap`.
@@ -76,17 +81,20 @@ Notes:
 
 ## What has not been verified, and why
 
-* **Windows beyond Server 2022.** The CI `windows` job runs on a real Windows
+* **Windows beyond Windows 11 and Server 2022.** The CI `windows` job runs on a real Windows
   Server 2022 machine: `bluefire selftest` (all 45 Windows module lifecycles)
   and `test/windows/e2e.ps1` (a full build of `windows11-easy`, the engine as
   a Windows service, clean score, fix script, penalty, service restart).
   Those first real runs found five defects, now fixed: uninstall-command
   quoting, starting a service that is already running, stopping one that is
   still starting, a folder permission change that stopped the engine service
-  from starting, and service registration quoting. **Not** run on real
-  machines: Windows 10/11, Server 2019, the `winserver2022-medium` scenario
-  (needs IIS and FTP installed), a reboot of a built Windows image, and
-  desktop notifications. Also unverified: where Windows puts the profile of
+  from starting, and service registration quoting. Windows 11
+  and Server 2022 images (many scenarios, including domain controllers) have since
+  been built and played in practice rounds on Proxmox VMs, which exercises
+  booting a built image and the start gate (see the results table).
+  **Not** run on real machines, as far as this repo records: Windows 10, Server
+  2019, the `winserver2022-medium` scenario (needs IIS and FTP
+  installed), and desktop notifications (toast, sound). Also unverified: where Windows puts the profile of
   an account that Bluefire created and gave files to before its first logon.
 * **Desktop sessions.** Notifications (`notify-send`), sounds and the desktop
   shortcut were not seen on a real desktop. dconf checks were verified with
@@ -98,7 +106,7 @@ Notes:
 
 * **FreeBSD.** `host.FreeBSD` (pw, sysrc/service, pkg, sysctl, kldstat, chflags), the
   engine's rc.d script, its clock and `lab/proxmox/freebsd/run-freebsd.sh` have only been
-  compiled and vetted (`GOOS=freebsd`); none of it has run on a real FreeBSD machine yet.
+  compiled and vetted (`GOOS=freebsd`) and tested on the in-memory FreeBSD fake; this repo records no run on a real FreeBSD machine (the Proxmox lab has a FreeBSD template and build script, but no result is recorded).
   Run `bluefire selftest` in a FreeBSD 15 VM before trusting a FreeBSD image. Desktop
   notifications are not implemented on FreeBSD (the engine stays silent).
 

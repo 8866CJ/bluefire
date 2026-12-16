@@ -1,0 +1,16 @@
+{
+  "node": "<proxmox node name>",
+  "storage": "<storage for VM disks>",
+  "isoStorage": "<storage that holds ISOs>",
+  "pool": "colby-pool",
+  "net": "e1000e,bridge=<bridge>,tag=<vlan>",
+  "virtioIso": "<isoStorage>:iso/virtio-win-<version>.iso",
+  "templates": { "ws2022": 0, "win11": 0 },
+  "memoryMB": 16384,
+  "cores": 6,
+  "fullClone": false,
+  "diskLimitGB": 500,
+  "coreLimit": 18,
+  "ramLimitGB": 48,
+  "runningLimit": 3
+}

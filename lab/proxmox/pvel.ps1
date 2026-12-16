@@ -544,7 +544,7 @@ function Start-PveLinuxRound([string]$Name) {
   "Report:    $dir/report.txt"
   "Audit:     $dir/audit.txt"
   "Forensics: $dir/forensics-questions.txt"
-  "Next: write config.conf from those (cp-config skill), then  Invoke-PveLinuxRun $Name <config.conf>"
+  "Next: write config.conf from those (docs/config-from-readme-linux.md in cp-linux-hardening), then  Invoke-PveLinuxRun $Name <config.conf>"
 }
 
 function Invoke-PveLinuxRun([string]$Name, [string]$Config, [int]$SettleMinutes = 4, [string]$Note = '') {
