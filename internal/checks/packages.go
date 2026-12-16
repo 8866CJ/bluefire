@@ -9,7 +9,7 @@ import (
 
 func init() {
 	check.Register(&check.Type{
-		Name: "package.prohibited", Category: "Packages and malware", OS: linux,
+		Name: "package.prohibited", Category: "Packages and malware", OS: unix,
 		Summary: "A hacking tool, game or other unwanted package is installed; scored when it is removed.",
 		Params:  []check.Param{str("package", "Package name (john, hydra, nmap, netcat-traditional, ophcrack, aircrack-ng, minetest…).", true)},
 		Validate: func(p P, f *Facts) []string {
@@ -18,12 +18,14 @@ func init() {
 			}
 			return nil
 		},
-		New: func(p P, f *Facts) check.Module { return &pkgCheck{name: pkgName(f.Distro, p.Str("package"))} },
+		New: func(p P, f *Facts) check.Module {
+			return &pkgCheck{name: pkgName(f.Distro, p.Str("package")), bsd: f.OS == "freebsd"}
+		},
 		Fixtures: []check.Fixture{{Name: "hydra", Params: P{"package": "hydra"},
 			Fix: func(h host.Host) error { return h.PkgRemove("hydra") }}},
 	})
 	check.Register(&check.Type{
-		Name: "package.required", Category: "Packages and malware", OS: linux, Penalty: true,
+		Name: "package.required", Category: "Packages and malware", OS: unix, Penalty: true,
 		Summary: "Required software or an authorized tool must stay installed; penalty if it is removed.",
 		Params:  []check.Param{str("package", "Package name. `firefox` becomes firefox-esr on Debian.", true)},
 		New: func(p P, f *Facts) check.Module {
@@ -38,6 +40,7 @@ type pkgCheck struct {
 	name     string
 	required bool
 	win      bool
+	bsd      bool
 }
 
 func (m *pkgCheck) Describe() Desc {
@@ -47,6 +50,9 @@ func (m *pkgCheck) Describe() Desc {
 			Changes: []string{"install package " + m.name + " if missing"}, Dedupe: "package:" + m.name}
 	}
 	fix := "Remove the package: `sudo apt purge " + m.name + "`. It is not on the README's list of authorized software."
+	if m.bsd {
+		fix = "Remove the package: `sudo pkg delete " + m.name + "`. It is not on the README's list of authorized software."
+	}
 	if m.win {
 		fix = "Uninstall it (Settings → Apps, or Turn Windows features on or off). It is not on the README's list of authorized software."
 	}

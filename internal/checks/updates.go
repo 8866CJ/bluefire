@@ -162,7 +162,7 @@ func init() {
 		}}},
 	})
 	check.Register(&check.Type{
-		Name: "package.must_install", Category: "Packages and malware", OS: linux,
+		Name: "package.must_install", Category: "Packages and malware", OS: unix,
 		Summary: "README task: a package the company needs is missing; scored when it is installed.",
 		Params: []check.Param{str("package", "Package to be installed by the competitor (`firefox` means firefox-esr on Debian).", true),
 			str("why", "Reason given in the README (optional).", false)},
@@ -301,7 +301,7 @@ func (m *mustInstall) Describe() Desc {
 	if m.why != "" {
 		task = "Install " + m.pkg + ": " + m.why
 	}
-	return Desc{Title: "Installed required package " + m.pkg, Fix: "`sudo apt install " + m.pkg + "`.",
+	return Desc{Title: "Installed required package " + m.pkg, Fix: "`sudo apt install " + m.pkg + "` (FreeBSD: `sudo pkg install " + m.pkg + "`).",
 		Changes: []string{"remove package " + m.pkg + " if it is installed"}, Dedupe: "package:" + m.pkg, Task: task}
 }
 func (m *mustInstall) Inject(c *Ctx) error {

@@ -15,7 +15,7 @@ var svcParams = []check.Param{
 
 func init() {
 	check.Register(&check.Type{
-		Name: "service.required", Category: "Services", OS: both, Penalty: true,
+		Name: "service.required", Category: "Services", OS: allOS, Penalty: true,
 		Summary: "A critical service must stay installed, enabled and running; penalty otherwise.",
 		Params:  svcParams,
 		New: func(p P, f *Facts) check.Module {
@@ -25,13 +25,16 @@ func init() {
 			{Name: "stopped", OS: "linux", Params: P{"service": "ssh"},
 				Break:   func(h host.Host) error { return h.ServiceSet("ssh", "", host.Bool(false)) },
 				Restore: func(h host.Host) error { return h.ServiceSet("ssh", "", host.Bool(true)) }},
+			{Name: "stopped-bsd", OS: "freebsd", Params: P{"service": "ssh"},
+				Break:   func(h host.Host) error { return h.ServiceSet("sshd", "", host.Bool(false)) },
+				Restore: func(h host.Host) error { return h.ServiceSet("sshd", "", host.Bool(true)) }},
 			{Name: "disabled-win", OS: "windows", Params: P{"service": "rdp"},
 				Break:   func(h host.Host) error { return h.ServiceSet("TermService", host.Disabled, nil) },
 				Restore: func(h host.Host) error { return h.ServiceSet("TermService", host.Auto, nil) }},
 		},
 	})
 	check.Register(&check.Type{
-		Name: "service.prohibited", Category: "Services", OS: both,
+		Name: "service.prohibited", Category: "Services", OS: allOS,
 		Summary: "A service the README does not call for is running; scored when it is stopped and disabled, or removed. On Windows both the startup type and the running state are checked.",
 		Params:  svcParams,
 		Validate: func(p P, f *Facts) []string {
@@ -50,6 +53,12 @@ func init() {
 				Fix: func(h host.Host) error { return h.ServiceSet("vsftpd", host.Disabled, host.Bool(false)) }},
 			{Name: "purge", OS: "linux", Params: P{"service": "snmp"},
 				Fix: func(h host.Host) error { return h.PkgRemove("snmpd") }},
+			{Name: "stop-disable-bsd", OS: "freebsd", Params: P{"service": "vsftpd"},
+				Fix: func(h host.Host) error { return h.ServiceSet("vsftpd", host.Disabled, host.Bool(false)) }},
+			{Name: "purge-bsd", OS: "freebsd", Params: P{"service": "snmp"},
+				Fix: func(h host.Host) error { return h.PkgRemove("net-snmp") }},
+			{Name: "inetd-bsd", OS: "freebsd", Params: P{"service": "inetd"},
+				Fix: func(h host.Host) error { return h.ServiceSet("inetd", host.Disabled, host.Bool(false)) }},
 			{Name: "win", OS: "windows", Params: P{"service": "remote-registry"},
 				Fix: func(h host.Host) error { return h.ServiceSet("RemoteRegistry", host.Disabled, host.Bool(false)) }},
 		},
@@ -73,7 +82,7 @@ func (m *svcCheck) Describe() Desc {
 			Changes: ch, Dedupe: "service:" + canonSvc(m.name), Also: m.pkgKeys()}
 	}
 	return Desc{Title: "Service " + m.name + " stopped and disabled (or removed)",
-		Fix:     "The README does not list " + m.name + " as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; Windows: set Startup type to Disabled and stop it).",
+		Fix:     "The README does not list " + m.name + " as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; FreeBSD: `sudo service <name> stop` and `sudo sysrc <name>_enable=NO`, or `pkg delete`; Windows: set Startup type to Disabled and stop it).",
 		Changes: ch, Dedupe: "service:" + canonSvc(m.name), Also: m.pkgKeys()}
 }
 

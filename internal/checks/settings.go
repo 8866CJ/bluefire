@@ -140,6 +140,17 @@ var sshDefaults = map[string]string{
 	"allowtcpforwarding": "yes", "usepam": "no", "clientaliveinterval": "0", "loglevel": "INFO",
 }
 
+// FreeBSD builds OpenSSH with different defaults.
+var sshDefaultsBSD = map[string]string{"permitrootlogin": "no", "usepam": "yes", "passwordauthentication": "no", "kbdinteractiveauthentication": "yes"}
+
+func sshDefault(os, key string) string {
+	k := strings.ToLower(key)
+	if v, ok := sshDefaultsBSD[k]; ok && os == "freebsd" {
+		return v
+	}
+	return sshDefaults[k]
+}
+
 // sshEffective reads sshd's global section, following Include lines the way
 // sshd does (first occurrence of a keyword wins).
 func sshEffective(h host.Host, key string) (string, bool) {
@@ -213,6 +224,12 @@ func globMatch(pat, name string) bool {
 }
 
 func reloadSSH(c *Ctx) {
+	if c.Host.OS() == "freebsd" {
+		if s, _ := c.Host.Service("sshd"); s.Exists && s.Active {
+			c.Host.Run("service", "sshd", "reload")
+		}
+		return
+	}
 	for _, u := range []string{"ssh", "sshd"} {
 		if s, _ := c.Host.Service(u); s.Exists && s.Active {
 			c.Host.Run("systemctl", "reload-or-restart", u)
@@ -223,7 +240,7 @@ func reloadSSH(c *Ctx) {
 
 func init() {
 	check.Register(&check.Type{
-		Name: "ssh.setting", Category: "Service hardening", OS: linux,
+		Name: "ssh.setting", Category: "Service hardening", OS: unix,
 		Summary: "An sshd_config keyword has an insecure value; scored when the effective value meets the expectation.",
 		Params: []check.Param{
 			str("key", "sshd_config keyword, e.g. PermitRootLogin.", true),
@@ -239,10 +256,10 @@ func init() {
 		New: func(p P, f *Facts) check.Module {
 			k := p.Str("key")
 			return &confModule{what: "SSH daemon", path: sshdConfig, style: styleSSH, key: k,
-				expect: p.Str("expect"), plant: p.Str("plant"), def: sshDefaults[strings.ToLower(k)],
+				expect: p.Str("expect"), plant: p.Str("plant"), def: sshDefault(f.OS, k),
 				read:  func(h host.Host) (string, bool) { return sshEffective(h, k) },
 				after: reloadSSH, dedupe: "sshd:" + strings.ToLower(k),
-				fixHint: " Check /etc/ssh/sshd_config.d/ for overriding files, then `sudo systemctl restart ssh`."}
+				fixHint: " Check /etc/ssh/sshd_config.d/ for overriding files, then `sudo systemctl restart ssh` (FreeBSD: `sudo service sshd restart`)."}
 		},
 		Fixtures: []check.Fixture{
 			{Name: "root-login", Params: P{"key": "PermitRootLogin", "expect": "no", "plant": "yes"},
@@ -269,35 +286,62 @@ func init() {
 	})
 
 	check.Register(&check.Type{
-		Name: "sysctl.setting", Category: "Kernel and network", OS: linux,
+		Name: "sysctl.setting", Category: "Kernel and network", OS: unix,
 		Summary: "A kernel parameter is insecure; scored when the configured (and, where readable, the running) value meets the expectation.",
 		Params: []check.Param{
-			str("key", "sysctl key, e.g. net.ipv4.tcp_syncookies.", true),
+			str("key", "sysctl key, e.g. net.ipv4.tcp_syncookies (FreeBSD: security.bsd.see_other_uids).", true),
 			str("expect", "Expected value, e.g. `1`.", true),
 			str("plant", "Insecure value to plant, e.g. `0`.", true),
 		},
 		Validate: func(p P, f *Facts) []string {
-			if f.RoutesTraffic && strings.HasSuffix(p.Str("key"), ".ip_forward") && matches(p.Str("expect"), "0") {
+			if f.RoutesTraffic && (strings.HasSuffix(p.Str("key"), ".ip_forward") || strings.HasSuffix(p.Str("key"), ".forwarding")) && matches(p.Str("expect"), "0") {
 				return []string{"routes_traffic is true (the README says this machine forwards packets), so ip_forward=0 must not be scored"}
 			}
 			return nil
 		},
 		New: func(p P, f *Facts) check.Module {
-			return &sysctlCheck{key: p.Str("key"), expect: p.Str("expect"), plant: p.Str("plant")}
+			return &sysctlCheck{key: p.Str("key"), expect: p.Str("expect"), plant: p.Str("plant"), bsd: f.OS == "freebsd"}
 		},
-		Fixtures: []check.Fixture{{Name: "syncookies", Params: P{"key": "net.ipv4.tcp_syncookies", "expect": "1", "plant": "0"},
+		Fixtures: []check.Fixture{{Name: "syncookies", OS: "linux", Params: P{"key": "net.ipv4.tcp_syncookies", "expect": "1", "plant": "0"},
 			Fix: func(h host.Host) error {
 				h.PolicySet("sysctl", "net.ipv4.tcp_syncookies", "1")
 				return setFile(h, styleSysctl, "/etc/sysctl.conf", "net.ipv4.tcp_syncookies", "1")
-			}}},
+			}},
+			{Name: "see-other-uids", OS: "freebsd", Params: P{"key": "security.bsd.see_other_uids", "expect": "0", "plant": "1"},
+				Fix: func(h host.Host) error {
+					h.PolicySet("sysctl", "security.bsd.see_other_uids", "0")
+					return setFile(h, styleEquals, "/etc/sysctl.conf", "security.bsd.see_other_uids", "0")
+				}},
+			{Name: "blackhole", OS: "freebsd", KeepsFix: true, Params: P{"key": "net.inet.tcp.blackhole", "expect": ">=1", "plant": "0"},
+				Fix: func(h host.Host) error {
+					h.PolicySet("sysctl", "net.inet.tcp.blackhole", "2")
+					return setFile(h, styleEquals, "/etc/sysctl.conf.local", "net.inet.tcp.blackhole", "2")
+				}}},
 	})
 }
 
-type sysctlCheck struct{ key, expect, plant string }
+type sysctlCheck struct {
+	key, expect, plant string
+	bsd                bool // FreeBSD: key=value lines (rc.d/sysctl splits on blanks), no sysctl.d
+}
+
+// style is how the configuration files are written: FreeBSD's rc.d/sysctl
+// reads `key=value` and would misread `key = value`.
+func (m *sysctlCheck) style() confStyle {
+	if m.bsd {
+		return styleEquals
+	}
+	return styleSysctl
+}
 
 const sysctlConf = "/etc/sysctl.conf"
 
 func (m *sysctlCheck) Describe() Desc {
+	if m.bsd {
+		return Desc{Title: ev("Kernel parameter %s set to %s", m.key, expectText(m.expect)),
+			Fix:     ev("Set `%s=<value>` (%s) in /etc/sysctl.conf (or /etc/sysctl.conf.local), then apply it now with `sudo sysctl %s=<value>`.", m.key, expectText(m.expect), m.key),
+			Changes: []string{ev("set %s=%s in %s and in the running kernel", m.key, m.plant, sysctlConf)}, Dedupe: "sysctl:" + m.key}
+	}
 	return Desc{Title: ev("Kernel parameter %s set to %s", m.key, expectText(m.expect)),
 		Fix:     ev("Set `%s = <value>` (%s) in /etc/sysctl.conf or a file in /etc/sysctl.d/, then run `sudo sysctl --system`.", m.key, expectText(m.expect)),
 		Changes: []string{ev("set %s = %s in %s and in the running kernel", m.key, m.plant, sysctlConf)}, Dedupe: "sysctl:" + m.key}
@@ -306,6 +350,16 @@ func (m *sysctlCheck) Describe() Desc {
 // configured returns the value the sysctl configuration files will apply at
 // boot (later files and later lines win), if any file sets the key.
 func (m *sysctlCheck) configured(h host.Host) (string, bool) {
+	if m.bsd {
+		// rc.d/sysctl reads sysctl.conf, then sysctl.conf.local
+		val, found := "", false
+		for _, f := range []string{sysctlConf, sysctlConf + ".local"} {
+			if v, ok := styleEquals.get(host.ReadString(h, f), m.key); ok {
+				val, found = v, true
+			}
+		}
+		return val, found
+	}
 	files := []string{}
 	for _, d := range []string{"/usr/lib/sysctl.d", "/run/sysctl.d", "/etc/sysctl.d"} {
 		names, _ := h.List(d)
@@ -337,7 +391,7 @@ func (m *sysctlCheck) Inject(c *Ctx) error {
 			c.Stash["runtime"] = cur
 		}
 	}
-	return plantConf(c, styleSysctl, sysctlConf, m.key, m.plant)
+	return plantConf(c, m.style(), sysctlConf, m.key, m.plant)
 }
 
 func (m *sysctlCheck) Check(c *Ctx) (check.State, string) {
@@ -348,7 +402,11 @@ func (m *sysctlCheck) Check(c *Ctx) (check.State, string) {
 		return check.Fail, ev("configuration files set %s = %s, expected %s", m.key, cfg, expectText(m.expect))
 	}
 	if err == nil && runtimeWritable && !matches(m.expect, run) {
-		return check.Fail, ev("running kernel has %s = %s, expected %s (run `sysctl --system`)", m.key, run, expectText(m.expect))
+		hint := "run `sysctl --system`"
+		if m.bsd {
+			hint = "run `sysctl " + m.key + "=<value>`"
+		}
+		return check.Fail, ev("running kernel has %s = %s, expected %s (%s)", m.key, run, expectText(m.expect), hint)
 	}
 	if !haveCfg && (err != nil || !matches(m.expect, run)) {
 		return check.Fail, ev("%s is not configured and the running value is %q", m.key, run)
@@ -360,5 +418,5 @@ func (m *sysctlCheck) Revert(c *Ctx) error {
 	if v, ok := c.Stash["runtime"]; ok {
 		c.Host.PolicySet("sysctl", m.key, v)
 	}
-	return revertConf(c, styleSysctl, sysctlConf, m.key)
+	return revertConf(c, m.style(), sysctlConf, m.key)
 }
