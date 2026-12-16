@@ -20,9 +20,27 @@ function Get-PveScenarioFile([string]$Scenario) {
   foreach ($d in $ScenarioDirsL) { $f = Join-Path $d "$Scenario.yaml"; if (Test-Path $f) { return $f } }
   throw "no scenario $Scenario in $($ScenarioDirsL -join ', ')"
 }
-function Get-PveCpBranch { if ($env:BFL_CPBRANCH) { $env:BFL_CPBRANCH } else { (Get-PveCfg).cpBranch } }
+function Get-PveCpBranch([switch]$Bsd) {
+  # FreeBSD rounds use cpBranchBsd (the FreeBSD scripts are on their own branch) when it is set.
+  if ($Bsd -and (Get-PveCfg).cpBranchBsd) { return (Get-PveCfg).cpBranchBsd }
+  if ($env:BFL_CPBRANCH) { $env:BFL_CPBRANCH } else { (Get-PveCfg).cpBranch }
+}
+$script:PveBsdIds = @{}
+function Test-PveIdBsd([int]$Id) { # is this VM FreeBSD (ostype other)? cached per id
+  if (-not $script:PveBsdIds.ContainsKey($Id)) { $script:PveBsdIds[$Id] = ((Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/config").ostype -eq 'other') }
+  $script:PveBsdIds[$Id]
+}
+function Get-PveHttpCmd([int]$Id, [string]$Url, [string]$Post) {
+  # Shell command printing an engine URL: wget on Linux; on FreeBSD fetch for GET and python3 for POST (fetch cannot post).
+  if (Test-PveIdBsd $Id) {
+    if ($Post) { return "python3 -c 'import sys,urllib.request as u; sys.stdout.write(u.urlopen(sys.argv[1], sys.argv[2].encode()).read().decode())' '$Url' '$Post'" }
+    return "fetch -qo - '$Url'"
+  }
+  if ($Post) { "wget -qO- --post-data '$Post' '$Url'" } else { "wget -qO- '$Url'" }
+}
+function Get-PveB64Decode([int]$Id) { if (Test-PveIdBsd $Id) { "python3 -c 'import sys,base64; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))'" } else { 'base64 -d' } }
 function Send-PveLinuxToolkit([int]$Id) { # -> short commit of the copied branch, or $null when rounds use GitHub main
-  $br = Get-PveCpBranch
+  $br = Get-PveCpBranch -Bsd:(Test-PveIdBsd $Id)
   if (-not $br) { return $null }
   $commit = (git -C $CpRepo rev-parse --short=7 $br).Trim()
   if ($LASTEXITCODE) { throw "cpBranch '$br' is not a branch of $CpRepo" }
@@ -390,11 +408,13 @@ function Start-PveLinuxStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   # Run $Script as the student in a detached systemd unit (bf-loop-<tag>), with `sudo -A` answered by a one-time askpass
   # helper (the student's own password, as a competitor would type it). Output in /run/bf-loop/<tag>.out, then .done.
   # The askpass helper must be executable, and Debian mounts /run noexec: it goes in the student's ~/.cache instead.
-  $d = '/run/bf-loop'; $pw = Get-PveStudentPassword; $ask = "/home/$TplUser/.cache/bf-$Tag.ask"
+  # FreeBSD: no systemd; /var/run instead of /run, and the job runs under daemon(8) as the student.
+  $bsd = Test-PveIdBsd $Id
+  $d = if ($bsd) { '/var/run/bf-loop' } else { '/run/bf-loop' }; $pw = Get-PveStudentPassword; $ask = "/home/$TplUser/.cache/bf-$Tag.ask"
   Invoke-PveGuestSh $Id "install -d -m 0700 -o $TplUser -g $TplUser $d /home/$TplUser/.cache; rm -f $d/$Tag.* $ask" 60 | Out-Null
   Write-PveGuestFile $Id "$ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
   Write-PveGuestFile $Id "$d/$Tag.sh" @"
-#!/bin/bash
+#!/usr/bin/env bash
 rm -f "`$0"
 export SUDO_ASKPASS=$ask HOME=/home/$TplUser USER=$TplUser LOGNAME=$TplUser
 cd ~
@@ -404,13 +424,19 @@ $Script
 rm -f $ask
 echo done >$d/$Tag.done
 "@
-  Invoke-PveGuestSh $Id "chown ${TplUser}: $d/$Tag.sh $ask; chmod 0700 $d/$Tag.sh $ask; systemctl reset-failed bf-loop-$Tag 2>/dev/null; systemd-run --quiet --unit bf-loop-$Tag --uid=$TplUser --gid=$TplUser /bin/bash $d/$Tag.sh" 60 | Out-Null
+  if ($bsd) {
+    Invoke-PveGuestSh $Id "chown ${TplUser}:${TplUser} $d/$Tag.sh $ask; chmod 0700 $d/$Tag.sh $ask; daemon -f -u $TplUser -p $d/$Tag.pid /usr/local/bin/bash $d/$Tag.sh" 60 | Out-Null
+  } else {
+    Invoke-PveGuestSh $Id "chown ${TplUser}: $d/$Tag.sh $ask; chmod 0700 $d/$Tag.sh $ask; systemctl reset-failed bf-loop-$Tag 2>/dev/null; systemd-run --quiet --unit bf-loop-$Tag --uid=$TplUser --gid=$TplUser /bin/bash $d/$Tag.sh" 60 | Out-Null
+  }
 }
 
 function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
-  $d = '/run/bf-loop'; $end = (Get-Date).AddMinutes($Minutes); $gone = 0
+  $bsd = Test-PveIdBsd $Id
+  $d = if ($bsd) { '/var/run/bf-loop' } else { '/run/bf-loop' }; $end = (Get-Date).AddMinutes($Minutes); $gone = 0
+  $alive = if ($bsd) { "pgrep -qF $d/$Tag.pid" } else { "systemctl is-active -q bf-loop-$Tag" }
   while ($true) {
-    $s = $(try { Invoke-PveGuestSh $Id "if [ -e $d/$Tag.done ]; then echo True; elif systemctl is-active -q bf-loop-$Tag; then echo False; else echo gone; fi" 60 } catch { 'busy' })
+    $s = $(try { Invoke-PveGuestSh $Id "if [ -e $d/$Tag.done ]; then echo True; elif $alive; then echo False; else echo gone; fi" 60 } catch { 'busy' })
     if ($s -eq 'True') { break }
     if ($s -eq 'gone') { if (++$gone -ge 2) { Write-Warning "$Tag : the job ended without finishing; collecting what it left"; break } } else { $gone = 0 }
     if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15
@@ -430,7 +456,7 @@ function Get-PveLinuxTimings([string]$Log) {
   foreach ($k in $t.Keys) { $s = ($t[$k][1] - $t[$k][0]).TotalSeconds; if ($s -lt 0) { $s += 86400 }; '[t] {0} {1}s' -f $k, [int]$s }
 }
 
-function Get-PveLinuxReport([int]$Id) { Invoke-PveGuestSh $Id 'wget -qO- http://127.0.0.1:8640/api/report' 60 | ConvertFrom-Json }
+function Get-PveLinuxReport([int]$Id) { Invoke-PveGuestSh $Id (Get-PveHttpCmd $Id http://127.0.0.1:8640/api/report) 60 | ConvertFrom-Json }
 
 function Start-PveLinuxRound([string]$Name) {
   # Revert to 'practice', boot, press Start round once the engine is ready, then paste 1 as the student: download the
@@ -446,9 +472,9 @@ function Start-PveLinuxRound([string]$Name) {
   if (-not (Wait-PveAgent $id 15)) { throw "$Name : guest agent never came up" }
   Set-PvePhase $Name 'waiting for the engine''s first scoring pass'
   $end = (Get-Date).AddMinutes(20)
-  do { Start-Sleep 15; $r = try { Invoke-PveGuestSh $id 'wget -qO- http://127.0.0.1:8640/api/round' 30 | ConvertFrom-Json } catch { $null } } until ($r.ready -or (Get-Date) -gt $end)
+  do { Start-Sleep 15; $r = try { Invoke-PveGuestSh $id (Get-PveHttpCmd $id http://127.0.0.1:8640/api/round) 30 | ConvertFrom-Json } catch { $null } } until ($r.ready -or (Get-Date) -gt $end)
   if (-not $r.ready) { throw "$Name : the engine was not ready after 20 min" }
-  if ($r.gated -and -not $r.started) { Invoke-PveGuestSh $id "wget -qO- --post-data 'team=' http://127.0.0.1:8640/start >/dev/null" 60 | Out-Null }
+  if ($r.gated -and -not $r.started) { Invoke-PveGuestSh $id "$(Get-PveHttpCmd $id http://127.0.0.1:8640/start 'team=') >/dev/null" 60 | Out-Null }
   $t0 = Get-Date
   $dir = Join-Path $Rounds ("$Name-{0:yyyyMMdd-HHmmss}" -f $t0); New-Item -ItemType Directory -Force $dir | Out-Null
   $html = Invoke-PveGuestSh $id "cat /home/$TplUser/Desktop/README.html" 60
@@ -459,18 +485,28 @@ function Start-PveLinuxRound([string]$Name) {
   Set-PvePhase $Name 'paste 1: download the scripts, forensics report, audit'
   # The Linux counterpart of Forensics-Report.ps1: the read-only forensics helpers' overview sections, one report file.
   $fr = ($ForensicsSectionsL | ForEach-Object { "echo; echo '########## forensics-helpers.sh $_'; sudo -A ./forensics-helpers.sh $_ 2>&1" }) -join '; '
+  # FreeBSD: the toolkit's freebsd/ folder (its own config.conf); no forensics helpers there yet, so the report is
+  # replaced by full-audit.sh below (read-only, saved as recon.txt).
+  $bsd = Test-PveIdBsd $id; $sub = if ($bsd) { 'cp-linux/freebsd' } else { 'cp-linux' }
+  if ($bsd) { $fr = "echo 'FreeBSD: no forensics-helpers.sh; see full-audit.sh (recon.txt)'" }
   $tk = Send-PveLinuxToolkit $id
-  $get = if ($tk) { Set-Content "$dir/toolkit.txt" $tk; 'cat .cptk.b64.* | base64 -d | tar -xz && rm -f .cptk.b64.*' } else { "wget -qO- $CpTarUrl | tar -xz" }
-  Start-PveLinuxStudentJob $id forensics "cd ~ && $get && rm -rf cp-linux && mv $CpDirL cp-linux && cd cp-linux && cp config.conf.example config.conf && { $fr; } > ~/Desktop/Forensics-Report-`$(date +%Y%m%d-%H%M%S).txt"
+  $get = if ($tk) { Set-Content "$dir/toolkit.txt" $tk; "cat .cptk.b64.* | $(Get-PveB64Decode $id) | tar -xz && rm -f .cptk.b64.*" } else { "$(Get-PveHttpCmd $id $CpTarUrl) | tar -xz" }
+  Start-PveLinuxStudentJob $id forensics "cd ~ && $get && rm -rf cp-linux && mv $CpDirL cp-linux && cd $sub && cp config.conf.example config.conf && cd ~/cp-linux && { $fr; } > ~/Desktop/Forensics-Report-`$(date +%Y%m%d-%H%M%S).txt"
   Set-Content "$dir/forensics.out" (Wait-PveLinuxStudentJob $id forensics 20)
   Set-Content "$dir/report.txt" (Invoke-PveGuestSh $id "cat `"`$(ls -t /home/$TplUser/Desktop/Forensics-Report-*.txt | head -n1)`"" 60)
-  Start-PveLinuxStudentJob $id audit 'cd ~/cp-linux && sudo -A ./run-all.sh --audit'
+  Start-PveLinuxStudentJob $id audit "cd ~/$sub && sudo -A ./run-all.sh --audit"
   Set-Content "$dir/audit.out" (Wait-PveLinuxStudentJob $id audit 20)
   Set-Content "$dir/audit.txt" (Invoke-PveGuestSh $id 'cat "$(ls -t /root/cp-log-*.txt | head -n1)"' 60)
   # recon.sh (read-only, what the author changed), when the toolkit version has it.
-  Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux && if [ -x recon.sh ]; then sudo -A ./recon.sh; else echo "no recon.sh in this toolkit"; fi'
-  Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 30)
-  Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-recon-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
+  if ($bsd) {
+    Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux/freebsd && sudo -A ./full-audit.sh --no-net'
+    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 40)
+    Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-full-audit-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
+  } else {
+    Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux && if [ -x recon.sh ]; then sudo -A ./recon.sh; else echo "no recon.sh in this toolkit"; fi'
+    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 30)
+    Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-recon-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
+  }
   @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); auditSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir/round.json"
   $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + audit ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
   "README:    $dir/readme.txt"
@@ -493,8 +529,9 @@ function Invoke-PveLinuxRun([string]$Name, [string]$Config, [int]$SettleMinutes 
   # is replaced. results.ndjson records this commit.
   $fresh = ''
   $tk = Send-PveLinuxToolkit $id
-  if ($tk) { Set-Content "$dir/toolkit.txt" $tk; $fresh = "cd ~ && cat .cptk.b64.* | base64 -d | tar -xz && rm -f .cptk.b64.* && rm -rf cp-linux && mv $CpDirL cp-linux && " }
-  Start-PveLinuxStudentJob $id run "${fresh}cd ~/cp-linux && echo '$b64' | base64 -d > config.conf && { [ ! -f forensics-answer.py ] || sudo -A python3 -I ./forensics-answer.py --apply; } && printf 'APPLY\n' | sudo -A env CP_ASSUME_YES=1 ./run-all.sh --apply"
+  $dec = Get-PveB64Decode $id; $sub = if (Test-PveIdBsd $id) { 'cp-linux/freebsd' } else { 'cp-linux' }
+  if ($tk) { Set-Content "$dir/toolkit.txt" $tk; $fresh = "cd ~ && cat .cptk.b64.* | $dec | tar -xz && rm -f .cptk.b64.* && rm -rf cp-linux && mv $CpDirL cp-linux && " }
+  Start-PveLinuxStudentJob $id run "${fresh}cd ~/cp-linux && echo '$b64' | $dec > /home/$TplUser/$sub/config.conf && { [ ! -f forensics-answer.py ] || sudo -A python3 -I ./forensics-answer.py --apply; } && cd ~/$sub && printf 'APPLY\n' | sudo -A env CP_ASSUME_YES=1 ./run-all.sh --apply"
   Wait-PveLinuxStudentJob $id run 75 | Set-Content "$dir/run.out"
   Complete-PveLinuxRun $Name ([int]((Get-Date) - $t1).TotalSeconds) $SettleMinutes $Note
 }
@@ -512,7 +549,7 @@ function Complete-PveLinuxRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinut
   } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
   $rep | ConvertTo-Json -Depth 6 | Set-Content "$dir/score.json"
   $log = Invoke-PveGuestSh $id 'cat "$(ls -t /root/cp-log-*.txt | head -n1)"' 120
-  $dbg = Invoke-PveGuestSh $id "wget -qO- --post-data 'pass=$($v.coachDebugPassphrase)' http://127.0.0.1:8640/debug" 600   # a full scoring pass
+  $dbg = Invoke-PveGuestSh $id (Get-PveHttpCmd $id http://127.0.0.1:8640/debug "pass=$($v.coachDebugPassphrase)") 600   # a full scoring pass
   $errors = @("$log" -split "`r?`n" | Where-Object { $_ -match '\[ERROR\]' })
   Set-Content "$dir/cp-log.txt" $log; Set-Content "$dir/cp-errors.txt" ($errors -join "`n"); Set-Content "$dir/debug.html" $dbg
   $misses = @(Get-PveMisses $dbg)
