@@ -188,9 +188,7 @@ Report each round in one line: scenario, score, run time, misses (or "none").
 
 ## 8. Failures seen, and what handles them
 
-As of 2026-12-16, `main` already has the agent retries, `DisableDomainCreds`, the DC relaunch temp names and
-BITS as SYSTEM (`pipeline-fixes`, PR #7). Only the Defender retry and the BITS quoting are still pending
-(`fix/win-build-retries`, PR #8). If your `internal/host/windows.go` has no `mpRetry`, merge that branch first.
+Every fix in this table is on `main` (as of 2026-12-16, `48c3cc0`).
 
 | Symptom | Cause | Handling |
 |---|---|---|
