@@ -241,20 +241,23 @@ journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1
 }
 
 # ---------- practice VMs ----------
-function Get-PveLinuxToolsIso {
+function Get-PveLinuxToolsIso([switch]$Bsd) {
   # bfl-ptools-<hash>.iso (label BFTOOLS): dist/linux binaries + run.sh. Rebuilt and re-uploaded only when they change.
-  $bins = (Join-Path $RepoDir 'dist/linux/bluefire'), (Join-Path $RepoDir 'dist/linux/bluefire-engine')
-  foreach ($b in $bins) { if (-not (Test-Path $b)) { throw "$b missing: make linux" } }
-  $run = Get-Content (Join-Path $LinDir 'run.sh') -Raw
+  # -Bsd: bfl-ptools-bsd-<hash>.iso with dist/freebsd binaries + run-freebsd.sh (the FreeBSD template's bf_launch runs it).
+  $plat = if ($Bsd) { 'freebsd' } else { 'linux' }
+  $runSrc = if ($Bsd) { Join-Path $PveDir 'freebsd/run-freebsd.sh' } else { Join-Path $LinDir 'run.sh' }
+  $bins = (Join-Path $RepoDir "dist/$plat/bluefire"), (Join-Path $RepoDir "dist/$plat/bluefire-engine")
+  foreach ($b in $bins) { if (-not (Test-Path $b)) { throw "$b missing: make $plat" } }
+  $run = Get-Content $runSrc -Raw
   # Scenarios with packages: {deb_cache: ./debs} (relative to /root/bf/scenario.yaml) install offline from debs/.
   $debs = @(Get-ChildItem (Join-Path $RepoDir 'debs') -File -ErrorAction SilentlyContinue | Sort-Object Name)
   $h = (@($bins | ForEach-Object { (Get-FileHash $_).Hash }) + @($debs | ForEach-Object { "$($_.Name):$($_.Length)" }) + $run) -join ''
   $h = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($h)))).Hash.Substring(0, 8).ToLower()
-  $iso = Join-Path $IsoDir "bfl-ptools-$h.iso"
+  $iso = Join-Path $IsoDir $(if ($Bsd) { "bfl-ptools-bsd-$h.iso" } else { "bfl-ptools-$h.iso" })
   if (-not (Test-Path $iso)) {
     $dir = Join-Path ([IO.Path]::GetTempPath()) 'bfl-ptools-cd'; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
-    Copy-Item $bins $dir; Copy-Item (Join-Path $LinDir 'run.sh') $dir; Set-Content "$dir/bftools.txt" 'Bluefire tools CD (Linux)'
-    & chmod 0755 "$dir/bluefire" "$dir/bluefire-engine" "$dir/run.sh"
+    Copy-Item $bins $dir; Copy-Item $runSrc $dir; Set-Content "$dir/bftools.txt" "Bluefire tools CD ($plat)"
+    & chmod 0755 "$dir/bluefire" "$dir/bluefire-engine" (Join-Path $dir (Split-Path $runSrc -Leaf))
     if ($debs) { New-Item -ItemType Directory "$dir/debs" | Out-Null; Copy-Item $debs.FullName "$dir/debs" }
     New-IsoFromFolder $dir "$iso.part" 'BFTOOLS'; Remove-Item $dir -Recurse -Force
     Move-Item "$iso.part" $iso   # only a complete ISO gets the final name
@@ -290,13 +293,25 @@ printf '{"host":"%s","launch":%s,"running":%s,"failed":"%s","last":"%s","bluefir
   "$(ls /home/*/Desktop/README.html 2>/dev/null | wc -l)" "$(ls /home/*/Desktop/Forensics\ Question*.txt 2>/dev/null | wc -l)"
 '@
 
+$BuildProbeB = @'
+L=/var/log/bf-build.log
+fail=$(grep -a 'BF-FAILED' $L 2>/dev/null | tail -n1 | tr -d '"\\')
+last=$(grep -av '^[[:space:]]*$' $L 2>/dev/null | tail -n1 | tr -d '"\\' | cut -c1-200)
+printf '{"host":"%s","launch":%s,"running":%s,"failed":"%s","last":"%s","bluefire":%s,"engine":"%s","readme":%s,"fq":%s}\n' \
+  "$(hostname)" "$(test -x /usr/local/etc/rc.d/bf_launch && echo true || echo false)" \
+  "$(pgrep -qf run-freebsd.sh && echo true || echo false)" "$fail" "$last" \
+  "$(test -d /opt/bluefire && echo true || echo false)" "$(service bluefire_engine status >/dev/null 2>&1 && echo active || echo inactive)" \
+  "$(ls /home/*/Desktop/README.html 2>/dev/null | wc -l | tr -d ' ')" "$(ls /home/*/Desktop/Forensics\ Question*.txt 2>/dev/null | wc -l | tr -d ' ')"
+'@
+
 function New-PveLinuxPracticeVm {
   param([Parameter(Mandatory)][string]$Scenario, [int]$Seed = (Get-Random -Minimum 1 -Maximum 99999), [string]$Name, [int]$TimeoutMinutes = 60)
   Get-PveScenarioFile $Scenario | Out-Null
   $os = Get-PveLinuxOs $Scenario; $tpl = (Get-PveCfg).templates[$os]; if (-not $tpl) { throw "no $os template yet (New-PveLinuxTemplate $os)" }
   if (-not $Name) { $Name = "bfl-$($Scenario -replace '-(hard|medium|easy)$', '')-s$Seed" }
   if (Test-Path (Join-Path $PveVmDir "$Name.json")) { throw "$Name already exists (Remove-PveVm $Name)" }
-  $tools = Get-PveLinuxToolsIso
+  $bsd = Test-PveBsdOs $os
+  $tools = Get-PveLinuxToolsIso -Bsd:$bsd
   $scen = New-PveLinuxScenarioIso $Scenario $Seed $Name
   for ($i = 0; ; $i++) {   # nextid can race with a parallel build: retry
     $id = [int](Invoke-Pve GET '/cluster/nextid')
@@ -306,7 +321,7 @@ function New-PveLinuxPracticeVm {
     catch { if ($i -ge 5 -or "$_" -notmatch 'already exists|lock') { throw }; Start-Sleep (Get-Random -Minimum 2 -Maximum 8) }
   }
   Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ ide2 = "$tools,media=cdrom"; ide3 = "$($scen.vol),media=cdrom"; memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores; boot = 'order=scsi0' } | Out-Null
-  $v = @{ name = $Name; vmid = $id; os = $os; linux = $true; scenario = $Scenario; seed = $Seed; coachDebugPassphrase = $scen.pass; scenVol = $scen.vol; key = "coach-keys/$Name.key.html"; status = 'building'; created = (Get-Date).ToString('o') }
+  $v = @{ name = $Name; vmid = $id; os = $os; linux = $true; bsd = $bsd; scenario = $Scenario; seed = $Seed; coachDebugPassphrase = $scen.pass; scenVol = $scen.vol; key = "coach-keys/$Name.key.html"; status = 'building'; created = (Get-Date).ToString('o') }
   Save-PveVm $v
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
   "$Name (VM $id, seed $Seed) building..."
@@ -320,7 +335,7 @@ function Complete-PveLinuxPracticeVm([string]$Name, [int]$TimeoutMinutes = 60) {
   $wantFq = (Get-Content (Get-PveScenarioFile $v.scenario) -Raw) -match 'type:\s*forensics\.'
   while ($true) {
     if ((Get-Date) -gt $end) { $v.status = 'timeout'; Save-PveVm $v; return "$Name : no finished build after $TimeoutMinutes min (Watch-PveLinuxVm $Name)" }
-    $p = try { Invoke-PveGuestSh $id $BuildProbeL 60 | ConvertFrom-Json } catch { $null }   # null: booting
+    $p = try { Invoke-PveGuestSh $id $(if ($v.bsd) { $BuildProbeB } else { $BuildProbeL }) 60 | ConvertFrom-Json } catch { $null }   # null: booting
     if ($p.failed) { $v.status = 'failed'; $v.error = $p.failed; Save-PveVm $v; return "$Name FAILED: $($p.failed)  (VM left running; Watch-PveLinuxVm $Name)" }
     if ($p -and -not $p.launch) {
       if ($p.bluefire -and $p.readme -and (-not $wantFq -or $p.fq)) { break }
@@ -329,7 +344,7 @@ function Complete-PveLinuxPracticeVm([string]$Name, [int]$TimeoutMinutes = 60) {
     }
     # bf-launch.service normally starts at boot; start it again when nothing runs (as the Windows side nudges bf-launch).
     if ($p -and -not $p.running -and ((Get-Date) - $kick).TotalMinutes -gt 4 -and ((Get-Date) - $t0).TotalMinutes -gt 3) {
-      $kick = Get-Date; try { Invoke-PveGuestSh $id 'systemctl start --no-block bf-launch.service' 30 | Out-Null } catch { }
+      $kick = Get-Date; try { Invoke-PveGuestSh $id $(if ($v.bsd) { 'service bf_launch onestart' } else { 'systemctl start --no-block bf-launch.service' }) 30 | Out-Null } catch { }
     }
     Start-Sleep 30
   }
