@@ -83,7 +83,9 @@ Never type values into chat, a doc, a commit or a log.
 | `PVE_HOST` | cluster address (host name or IP; the scripts add `https://` and the API port) |
 | `PVE_TOKEN_ID` | API token id in the form `user@realm!name` |
 | `PVE_TOKEN_SECRET` | the token's secret |
-| `BF_CPREPO` / `BFL_CPREPO` | path of the local `cp-linux-hardening` checkout (Windows pool: `BF_CPREPO`, honoured off Windows only, see 3.4; Linux pool: `BFL_CPREPO`, default `~/cp-linux-hardening`) |
+| `BF_CPREPO` | Windows pool (`pve.ps1`): path of the local `cp-linux-hardening` checkout. Only its commit id is recorded in `results.ndjson`. Default: a fixed folder on Windows hosts, `~/cp-linux-hardening` elsewhere |
+| `BF_CPZIP` | Windows pool: the GitHub branch zip the guest downloads and plays (default: the fork's `improve/audit-and-reports`). **After the move to the new VM, point it at the branch the rounds should test**, e.g. `https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/windows.zip`. The unpacked folder name is derived from the URL |
+| `BFL_CPREPO` | Linux pool (`pvel.ps1`): path of the local toolkit checkout (default `~/cp-linux-hardening`) |
 | `BFL_CPBRANCH` | optional: a branch of that checkout to copy into Linux/FreeBSD guests instead of downloading `main` |
 | `BFL_ISODIR` | Linux host: folder of verified vendor ISOs (default `~/bfl-iso`) |
 | `BF_VMROOT` | Linux host: scratch folder (default `~/BluefireVMs`) |
@@ -114,17 +116,17 @@ Get-PveVms                     # practice VMs this host knows about
 
 `Get-PveInfo` prints what the token can see. Other nodes may be invisible to it; that is expected.
 
-### 3.4 Known hard-coded paths
+### 3.4 Toolkit source for the rounds
 
-- `lab/proxmox/pve.ps1` line 13 sets the toolkit checkout path for Windows hosts to one specific folder, and
-  `$CpZip` (line 14) downloads the Windows toolkit inside the guest from one fork branch
-  (`8866CJ/cp-linux-hardening`, branch `improve/audit-and-reports`). A new Windows host must either clone the
-  toolkit to that path or edit line 13 (do not commit the edit; send it as a patch only if the coordinator agrees
-  to make it configurable). When the toolkit's Windows work merges, `$CpZip` and `$CpDir` must be updated to the
-  merged branch.
-- `lab/local/local.ps1` uses `D:\BluefireVMs` on Windows for scratch, and `lab/make-iso.ps1` builds ISOs with
-  Windows IMAPI2 (the Linux host uses `xorriso`).
-- `pvel.ps1` downloads the Linux toolkit from `IRIT-able/cp-linux-hardening` `main` unless `cpBranch` is set.
+- **Windows pool:** the guest downloads the toolkit from the branch zip in `BF_CPZIP` (default: the fork's
+  `improve/audit-and-reports` branch). It must be a pushed branch; the host's local checkout (`BF_CPREPO`) only supplies
+  the commit id for the log. Pull and push before a round, or use the overlay tools. `$CpDir` (the unpacked folder) is
+  derived from the URL; it assumes the Windows scripts are in the branch's `windows/` folder.
+- **Linux pool:** the guest downloads `IRIT-able/cp-linux-hardening` `main` (the URL is fixed in `pvel.ps1`) unless
+  `cpBranch` is set in `pve.json` (or `BFL_CPBRANCH`): then that branch of the `BFL_CPREPO` checkout is copied in through
+  the guest agent. `cpBranchBsd` does the same for FreeBSD.
+- `lab/local/local.ps1` uses `D:\BluefireVMs` on Windows for scratch (`BF_VMROOT` elsewhere), and `lab/make-iso.ps1`
+  builds ISOs with Windows IMAPI2 (a Linux controller uses `xorriso`).
 
 ### 3.5 Templates (once per OS, then reused)
 
