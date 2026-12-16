@@ -474,7 +474,12 @@ function Invoke-PveLinuxRun([string]$Name, [string]$Config, [int]$SettleMinutes 
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cfg))
   $t1 = Get-Date
   Set-PvePhase $Name 'run-all.sh --apply (paste 2)'
-  Start-PveLinuxStudentJob $id run "cd ~/cp-linux && echo '$b64' | base64 -d > config.conf && { [ ! -f forensics-answer.py ] || sudo -A python3 -I ./forensics-answer.py --apply; } && printf 'APPLY\n' | sudo -A env CP_ASSUME_YES=1 ./run-all.sh --apply"
+  # With cpBranch set, paste 2 runs the branch as it is now (fixes made after paste 1 included); the copy from paste 1
+  # is replaced. results.ndjson records this commit.
+  $fresh = ''
+  $tk = Send-PveLinuxToolkit $id
+  if ($tk) { Set-Content "$dir/toolkit.txt" $tk; $fresh = "cd ~ && cat .cptk.b64.* | base64 -d | tar -xz && rm -f .cptk.b64.* && rm -rf cp-linux && mv $CpDirL cp-linux && " }
+  Start-PveLinuxStudentJob $id run "${fresh}cd ~/cp-linux && echo '$b64' | base64 -d > config.conf && { [ ! -f forensics-answer.py ] || sudo -A python3 -I ./forensics-answer.py --apply; } && printf 'APPLY\n' | sudo -A env CP_ASSUME_YES=1 ./run-all.sh --apply"
   Wait-PveLinuxStudentJob $id run 75 | Set-Content "$dir/run.out"
   Complete-PveLinuxRun $Name ([int]((Get-Date) - $t1).TotalSeconds) $SettleMinutes $Note
 }
