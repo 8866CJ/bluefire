@@ -103,18 +103,28 @@ function Invoke-PveGuest([int]$Id, [string]$Script, [int]$TimeoutSec = 300) {
   # PowerShell inside the guest as SYSTEM. Returns its output; throws if it fails. Keep $Script under ~10 KB (command line).
   $pre = "`$ErrorActionPreference='Stop'; `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8`n"
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($pre + $Script))
-  for ($i = 1; ; $i++) {   # a busy guest (hardening run) can time the agent out: retry a few times
-    try { $r = Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/exec" @{ command = @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc) }; break }
-    catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
+  # The Windows 11 agent can restart while a command runs and forget it ("PID ... does not exist"): run it again, at most
+  # three times. Callers are reads, /f creates and deletes, or a student job whose script deletes itself when it starts.
+  for ($try = 1; ; $try++) {
+  try {
+    for ($i = 1; ; $i++) {   # a busy guest (hardening run) can time the agent out: retry a few times
+      try { $r = Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/exec" @{ command = @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc) }; break }
+      catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
+    }
+    $end = (Get-Date).AddSeconds($TimeoutSec)
+    do { Start-Sleep 1; $s = try { Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/agent/exec-status?pid=$($r.pid)" } catch { if ("$_" -notmatch 'got timeout|guest agent is not running') { throw } } } until ($s.exited -or (Get-Date) -gt $end)
+    break
+  } catch { if ($try -ge 3 -or "$_" -notmatch 'PID \S+ does not exist') { throw }; Write-Host "VM $Id : the guest agent lost the command ($($_.ToString().Trim())), running it again"; Start-Sleep 15 }
   }
-  $end = (Get-Date).AddSeconds($TimeoutSec)
-  do { Start-Sleep 1; $s = try { Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/agent/exec-status?pid=$($r.pid)" } catch { if ("$_" -notmatch 'got timeout|guest agent is not running') { throw } } } until ($s.exited -or (Get-Date) -gt $end)
   if (-not $s.exited) { throw "guest command still running after $TimeoutSec s" }
   if ($s.exitcode) { throw "guest command exited $($s.exitcode): $($s.'err-data') $($s.'out-data')" }
   "$($s.'out-data')".TrimEnd()
 }
 function Write-PveGuestFile([int]$Id, [string]$Path, [string]$Text) {
-  Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/file-write" @{ file = $Path; content = $Text } | Out-Null   # API limit ~60 KB
+  for ($i = 1; ; $i++) {   # the Windows 11 agent restarts now and then: writing the same file again is harmless
+    try { Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/file-write" @{ file = $Path; content = $Text } | Out-Null; break }   # API limit ~60 KB
+    catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
+  }
 }
 function Start-PveStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   # Run $Script as the student in an elevated PowerShell, the way the competitor pastes it. A one-shot scheduled task
