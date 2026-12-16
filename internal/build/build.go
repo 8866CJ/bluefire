@@ -163,6 +163,14 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	if !o.KeepTools {
 		logf(&o, "== cleanup")
 		cleanup(h, &o)
+		for _, c := range res.Checks {
+			m, _ := scenario.Module(&c, &res.Facts)
+			if ac, ok := m.(check.AfterCleanup); ok {
+				if err := ac.AfterCleanup(&check.Ctx{Host: h, Stash: stash[c.ID]}); err != nil {
+					logf(&o, "warning: %s: re-planting evidence after cleanup failed: %v", c.ID, err)
+				}
+			}
+		}
 	}
 	return &Result{Bundle: b, Secret: secret}, nil
 }

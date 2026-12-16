@@ -59,6 +59,14 @@ func (m *evtForensic) Inject(c *Ctx) error {
 	if err := m.forensic.Inject(c); err != nil {
 		return err
 	}
+	return m.writeEvent(c)
+}
+
+// AfterCleanup writes the event again: the build's last step clears the
+// event logs so they do not give the answers away, and the evidence with them.
+func (m *evtForensic) AfterCleanup(c *Ctx) error { return m.writeEvent(c) }
+
+func (m *evtForensic) writeEvent(c *Ctx) error {
 	if m.message == "" {
 		return nil
 	}

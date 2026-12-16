@@ -60,6 +60,13 @@ type Module interface {
 	Revert(c *Ctx) error
 }
 
+// AfterCleanup is implemented by modules whose evidence the build's final
+// cleanup would destroy (it clears the event logs): the build calls it once
+// more after the cleanup, with the unsealed parameters and the same stash.
+type AfterCleanup interface {
+	AfterCleanup(c *Ctx) error
+}
+
 // Account is an authorized administrator listed in the README.
 type Account struct {
 	Name     string `json:"name" yaml:"name"`

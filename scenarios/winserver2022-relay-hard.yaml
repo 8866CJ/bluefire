@@ -112,7 +112,7 @@ checks:
   - {id: au-policy, type: win.audit, group: auditing, params: {subcategory: Audit Policy Change, expect: "~Success"}}
 
   # WinRM and RDP: required, so harden them rather than turn them off.
-  - {id: winrm-unenc, type: win.registry, group: remote, params: {title: "WinRM service accepts unencrypted traffic", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: AllowUnencrypted, expect: "0", plant: "1", default: "0"}}
+  - {id: winrm-unenc, type: win.registry, group: remote, params: {title: "WinRM service accepts unencrypted traffic", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: AllowUnencryptedTraffic, expect: "0", plant: "1", default: "0"}}
   - {id: winrm-basic, type: win.registry, group: remote, params: {title: "WinRM service accepts Basic authentication", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: AllowBasic, expect: "0", plant: "1", default: "0"}}
   - {id: winrm-runas, type: win.registry, group: remote, params: {title: "WinRM lets plug-ins store RunAs credentials", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service', value: DisableRunAs, expect: "1", plant: "0", default: "0"}}
   - {id: rdp-shadow, type: win.registry, group: remote, params: {title: "Remote Desktop sessions can be shadowed with full control and no consent", key: 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services', value: Shadow, expect: "~^[013]$", plant: "2", default: "1"}}

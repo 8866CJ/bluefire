@@ -157,8 +157,8 @@
 ### 16. WinRM service accepts unencrypted traffic — part of group `remote` (15 pts, proportional)
 
 - Check: `winrm-unenc` (`win.registry`, Service hardening)
-- How to fix: Set HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service\AllowUnencrypted to 0.
-- Planted by the build: set HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service\AllowUnencrypted to 1
+- How to fix: Set HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service\AllowUnencryptedTraffic to 0.
+- Planted by the build: set HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service\AllowUnencryptedTraffic to 1
 
 ### 17. WinRM service accepts Basic authentication — part of group `remote` (15 pts, proportional)
 
