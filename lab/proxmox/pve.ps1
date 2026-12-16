@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $PveDir   = $PSScriptRoot
 $PveVmDir = Join-Path $PveDir 'vms'        # <name>.json per practice VM: parallel builds never share a state file
 $Rounds   = Join-Path $PveDir 'rounds'
-$Results  = Join-Path $PveDir 'results.ndjson'
+$Results  = if ($env:BF_RESULTS) { $env:BF_RESULTS } else { Join-Path $PveDir 'results.ndjson' }   # BF_RESULTS: a writable path when the code dir is read-only (the bf-push service)
 $CpRepo   = if ($env:BF_CPREPO) { $env:BF_CPREPO } elseif ($IsWindows) { 'C:\Users\Admin\Claude Code\Windows hardening automation\latest' } else { Join-Path $HOME 'cp-linux-hardening' }   # local checkout: only its commit id is recorded in results.ndjson
 $CpZip    = if ($env:BF_CPZIP) { $env:BF_CPZIP } else { 'https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/main.zip' }   # the branch zip the guest downloads: set BF_CPZIP to the branch the rounds should test
 # GitHub names the unpacked folder <repo>-<branch with / as ->; the Windows scripts are in its windows folder.

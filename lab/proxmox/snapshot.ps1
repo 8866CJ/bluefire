@@ -69,14 +69,16 @@ PY
 # -StatusFile: the same fields from two fixed, answer-free files read with agent/file-read (VM.GuestAgent.FileRead, no
 # exec; lab/proxmox/STATUS.md): the engine's/build's status.json and the round loop's step file. No log lines, no
 # hardening-log counts: a build log names the planted checks.
+# stage and step come from inside the guest: keep them short, printable text (the dashboard renders them as plain text too).
+function Limit-Text($T) { $t = ("$T" -replace '[^\x20-\x7E]', '').Trim(); if ($t.Length -gt 64) { $t.Substring(0, 64) } else { $t } }
 function Get-BfGuestStatus([int]$Id, [bool]$Linux) {
   $f, $sf = if ($Linux) { '/var/lib/bluefire/status.json', '/var/run/bf-loop/step' } else { 'C:\ProgramData\Bluefire\status.json', 'C:\Windows\Temp\bf-loop\step' }
   # No status.json yet (booting, an image built before it existed, agent down, no FileRead): the error ends the job without
   # output and the VM shows 'checking…'. No step file is the normal case outside a round.
   $st = Read-PveGuestFile $Id $f | ConvertFrom-Json; $sc = $st.score
   @{ launch = $true; bluefire = ($st.stage -eq 'scoring'); checks = [int]$st.done; total = [int]$st.total
-     stage = $(if ($st.stage -notin 'checks', 'failed', 'scoring') { "$($st.stage)" } else { '' }); failed = $(if ($st.stage -eq 'failed') { 'build failed' } else { '' })
-     tail = @(); step = "$(try { Read-PveGuestFile $Id $sf } catch { })".Trim(); cpFixed = $null; cpWarn = $null; cpLast = @()
+     stage = $(if ($st.stage -notin 'checks', 'failed', 'scoring') { Limit-Text $st.stage } else { '' }); failed = $(if ($st.stage -eq 'failed') { 'build failed' } else { '' })
+     tail = @(); step = Limit-Text "$(try { Read-PveGuestFile $Id $sf } catch { })".Trim(); cpFixed = $null; cpWarn = $null; cpLast = @()
      score = if ($sc) { @{ p = $sc.points; pen = $sc.penalties; max = $sc.max; found = $sc.found; scored = $sc.scored; el = $sc.elapsed; lim = $sc.time_limit; wait = [bool]$sc.waiting; seq = $sc.seq } } } | ConvertTo-Json -Compress -Depth 4
 }
 $script:GuestStatusFn = ${function:Get-BfGuestStatus}.ToString()
