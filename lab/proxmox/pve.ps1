@@ -245,8 +245,7 @@ function New-PveScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
   Set-Content "$tmp\scenario.yaml" $yaml -NoNewline
   $bf = $BfExe; $scn = Join-Path $tmp 'scenario.yaml'   # native exe: no backslash paths
   & $bf validate $scn | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
-  New-Item -ItemType Directory -Force "$RepoDir\coach-keys" | Out-Null
-  & $bf key $scn --seed $Seed --format html > "$RepoDir\coach-keys\$Name.key.html"
+  # The answer key stays on the image until the round ends. Save-PveAnswerKey writes it after the score.
   $pass = [guid]::NewGuid().ToString('N')
   $hostname = ('BF-' + ($Name -replace '^bf-', '' -replace '[^A-Za-z0-9-]', '')).ToUpper(); $hostname = $hostname.Substring(0, [Math]::Min(15, $hostname.Length)).TrimEnd('-')
   @{ seed = $Seed; pass = $pass; hostname = $hostname; iis = [bool]($yaml -match 'critical:\s*\[[^\]]*\b(iis|ftp)\b'); domain = $(if ($yaml -match '(?m)^domain:\s*["'']?([A-Za-z0-9.-]+)') { $Matches[1] } else { '' }) } | ConvertTo-Json | Set-Content "$tmp\meta.json"
@@ -516,4 +515,21 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
   $v = Get-PveVm $Name; $v.status = 'played'; $v.phase = ''; Save-PveVm $v
   "$Name : $($row.score)/$($row.max) ($($row.pct)%)  round $([int]($rep.elapsed / 60)) min, run $([int]($runSec / 60)) min"
   if ($misses) { 'MISSES:'; $misses | ForEach-Object { "  $_" } }
+  Save-PveAnswerKey $Name
+}
+
+function Save-PveAnswerKey([string]$Name) {
+  # Ends the round on the image (the score freezes), then saves /review/key. Nothing here runs at build time.
+  $v = Get-PveVm $Name; $id = $v.vmid
+  $dir = Join-Path $RepoDir 'coach-keys'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $script = @'
+Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8640/review -Body @{ confirm = 'end' } | Out-Null
+(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/review/key).Content
+'@
+  $html = Invoke-PveGuest $id $script 180
+  if ($html -notmatch '(?i)<html') { throw "no answer key from /review/key for $Name. The round may still be open, or this image was built with --no-review." }
+  $out = Join-Path $dir "$Name.key.html"
+  Set-Content -Encoding utf8 $out $html
+  "Answer key: $out"
 }

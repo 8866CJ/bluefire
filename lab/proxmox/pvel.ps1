@@ -312,14 +312,12 @@ function Get-PveLinuxToolsIso([switch]$Bsd) {
 }
 
 function New-PveLinuxScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
-  # bfl-scen-<name>.iso (label BFSCEN): scenario with you = student, meta.env, pass.txt; answer key to coach-keys/.
-  # It holds the answers: deleted from colby-storage once the build is verified. Returns @{ vol; pass }.
+  # bfl-scen-<name>.iso (label BFSCEN): scenario with you = student, meta.env, pass.txt.
+  # The answer key stays on the image until Save-PveLinuxAnswerKey runs after the score. Returns @{ vol; pass }.
   $yaml = (Get-Content (Get-PveScenarioFile $Scenario) -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) "bfl-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   $scn = Join-Path $tmp 'scenario.yaml'; Set-Content $scn $yaml -NoNewline
   & $BfExe validate $scn | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
-  New-Item -ItemType Directory -Force (Join-Path $RepoDir 'coach-keys') | Out-Null
-  & $BfExe key $scn --seed $Seed --format html > (Join-Path $RepoDir "coach-keys/$Name.key.html")
   $pass = [guid]::NewGuid().ToString('N')
   Set-Content "$tmp/meta.env" "SEED=$Seed`nBF_HOSTNAME=$($Name.ToLower() -replace '[^a-z0-9-]', '')`n" -NoNewline
   Set-Content "$tmp/pass.txt" $pass -NoNewline
@@ -598,4 +596,18 @@ function Complete-PveLinuxRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinut
   $v = Get-PveVm $Name; $v.status = 'played'; $v.phase = ''; Save-PveVm $v
   "$Name : $($row.score)/$($row.max) ($($row.pct)%)  round $([int]($rep.elapsed / 60)) min, run $([int]($RunSec / 60)) min"
   if ($misses) { 'MISSES:'; $misses | ForEach-Object { "  $_" } }
+  Save-PveLinuxAnswerKey $Name
+}
+
+function Save-PveLinuxAnswerKey([string]$Name) {
+  # Ends the round on the image (the score freezes), then saves /review/key. Nothing here runs at build time.
+  $v = Get-PveVm $Name; $id = $v.vmid
+  Invoke-PveGuestSh $id (Get-PveHttpCmd $id 'http://127.0.0.1:8640/review' 'confirm=end') 180 | Out-Null
+  $html = Invoke-PveGuestSh $id (Get-PveHttpCmd $id 'http://127.0.0.1:8640/review/key' '') 180
+  if ($html -notmatch '(?i)<html') { throw "no answer key from /review/key for $Name. The round may still be open, or this image was built with --no-review." }
+  $dir = Join-Path $RepoDir 'coach-keys'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $out = Join-Path $dir "$Name.key.html"
+  Set-Content -Encoding utf8 $out $html
+  "Answer key: $out"
 }
