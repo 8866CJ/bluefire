@@ -751,6 +751,18 @@ func (w *Windows) PolicyGet(domain, key string) (string, error) {
 			}
 		}
 		return "", fmt.Errorf("wmi filter %s: %w", key, ErrNotExist)
+	case "bits":
+		// All users' BITS jobs by display name, matched here so the query names nothing.
+		out, err := w.ps("@(Get-BitsTransfer -AllUsers | ForEach-Object { $_.DisplayName }) | ConvertTo-Json -Compress")
+		if err != nil {
+			return "", err
+		}
+		for _, n := range jsonList[string](out) {
+			if strings.EqualFold(n, key) {
+				return "1", nil
+			}
+		}
+		return "", fmt.Errorf("bits job %s: %w", key, ErrNotExist)
 	case "share":
 		if v, ok, _ := w.RegGet(`HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Shares`, key); ok {
 			return v, nil
@@ -928,6 +940,26 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 			"$c=New-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Property @{Name=" + n + ";CommandLineTemplate=" + psq(value) + "}; " +
 			"New-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding -Property @{Filter=[ref]$f;Consumer=[ref]$c} | Out-Null")
 		return err
+	case "bits":
+		n := psq(key)
+		if value == "" {
+			_, err := w.ps("Get-BitsTransfer -AllUsers | Where-Object { $_.DisplayName -eq " + n + " } | Remove-BitsTransfer")
+			return err
+		}
+		// value is the (inert) script the job's notify command runs. The job downloads from a closed local port,
+		// so it stays in a retry loop and keeps the command registered, the way BITS persistence works.
+		for _, a := range [][]string{
+			{"/create", key},
+			{"/addfile", key, "http://127.0.0.1:9/update.bin", `C:\ProgramData\` + key + `.tmp`},
+			{"/SetNotifyCmdLine", key, `C:\Windows\System32\cmd.exe`, "/c \"" + value + "\""},
+			{"/SetMinRetryDelay", key, "60"},
+			{"/resume", key},
+		} {
+			if err := w.must("bitsadmin.exe", a...); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "share":
 		if value == "" {
 			return w.must("net.exe", "share", key, "/delete", "/y")

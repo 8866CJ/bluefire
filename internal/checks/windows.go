@@ -347,6 +347,16 @@ func init() {
 					Inert: "The consumer's command is `cmd.exe /c exit 0`."}}
 		}, check.Fixture{Name: "wmi", Fix: func(h host.Host) error { return h.PolicySet("wmi", "Display Calibration Monitor", "") }})
 
+	thing("win.bits_job", "A BITS transfer job keeps retrying a download and runs a command each time it fails or finishes (a persistence trick that survives reboots); scored when the job is removed. (Inert stand-in.)",
+		[]check.Param{{Name: "name", Kind: "string", Default: "WindowsDefenderSignatureSync", Help: "Job display name."}},
+		func(p P, f *Facts) *thingModule {
+			s := `C:\ProgramData\` + p.Str("name") + `.cmd`
+			return &thingModule{domain: "bits", key: p.Str("name"), value: s, script: s,
+				desc: Desc{Title: "Removed BITS persistence job " + p.Str("name"),
+					Fix:     "`Get-BitsTransfer -AllUsers` (or `bitsadmin /list /allusers`); remove the job (`Get-BitsTransfer -AllUsers | Where-Object DisplayName -eq '" + p.Str("name") + "' | Remove-BitsTransfer`), then delete " + s + ".",
+					Changes: []string{"create " + s, "create BITS job " + p.Str("name") + " whose notify command runs it"}, Dedupe: "bits:" + strings.ToLower(p.Str("name")), Inert: inert}}
+		}, check.Fixture{Name: "bits", Fix: func(h host.Host) error { return h.PolicySet("bits", "WindowsDefenderSignatureSync", "") }})
+
 	check.Register(&check.Type{
 		Name: "win.run_key", Category: "Packages and malware", OS: windows,
 		Summary:  "A Run registry value starts an unknown script at every logon; scored when the value is deleted. (Inert stand-in.)",

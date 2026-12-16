@@ -548,7 +548,7 @@ func (f *Fake) PolicySet(domain, key, value string) error {
 		delete(f.policy, domain+"\x00"+strings.ToLower(key))
 		return nil
 	}
-	if value == "" && (strings.HasPrefix(domain, "dconf:") || domain == "wmi" || domain == "share" || domain == "acl" || domain == "task" || domain == "listen") {
+	if value == "" && (strings.HasPrefix(domain, "dconf:") || domain == "wmi" || domain == "bits" || domain == "share" || domain == "acl" || domain == "task" || domain == "listen") {
 		delete(f.policy, domain+"\x00"+strings.ToLower(key))
 		return nil
 	}

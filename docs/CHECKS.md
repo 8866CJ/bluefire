@@ -595,6 +595,13 @@ A folder grants Everyone full control; scored when that permission is removed.
 - Kind: scored · OS: windows
 - `path` (string, required): Folder (created if missing).
 
+### `win.bits_job`
+
+A BITS transfer job keeps retrying a download and runs a command each time it fails or finishes (a persistence trick that survives reboots); scored when the job is removed. (Inert stand-in.)
+
+- Kind: scored · OS: windows
+- `name` (string): Job display name. Default: `WindowsDefenderSignatureSync`.
+
 ### `win.ifeo_debugger`
 
 An Image File Execution Options Debugger on an accessibility tool (the sticky-keys logon-screen backdoor) launches an unknown script; scored when the value is removed. (Inert stand-in.)
