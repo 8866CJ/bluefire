@@ -42,12 +42,12 @@ function Get-PveUrl {
 function Invoke-Pve([string]$Method, [string]$Path, [hashtable]$Body) {
   $p = @{ Method = $Method; Uri = "$(Get-PveUrl)/api2/json$Path"; Headers = @{ Authorization = "PVEAPIToken=$(Get-PveToken)" }; SkipCertificateCheck = $true; SkipHeaderValidation = $true }
   if ($Body) { $p.Body = $Body | ConvertTo-Json -Depth 5 -Compress; $p.ContentType = 'application/json' }
-  # Network drops (Tailscale reconnecting) are retried for up to ~10 min; answers from Proxmox itself are not.
+  # Network drops (Tailscale reconnecting) are retried for up to ~10 min ($PveRetries tries, default 40); answers from Proxmox itself are not.
   for ($i = 1; ; $i++) {
     try { return (Invoke-RestMethod @p).data }
     catch {
       $net = $_.Exception -is [System.Net.Http.HttpRequestException] -or $_.Exception.InnerException -is [System.Net.Sockets.SocketException] -or "$_" -match 'connection attempt failed|timed out|No such host|actively refused'
-      if (-not $net -or $_.Exception.Response -or $i -ge 40) { throw }
+      if (-not $net -or $_.Exception.Response -or $i -ge $(if ($null -ne $PveRetries) { $PveRetries } else { 40 })) { throw }   # set $PveRetries to fail faster
       Start-Sleep 15
     }
   }

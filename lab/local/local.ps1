@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 $LocalDir = $PSScriptRoot
 $LabDir   = Split-Path $LocalDir
 $RepoDir  = Split-Path $LabDir
-$VmRoot   = if ($IsWindows) { 'D:\BluefireVMs' } elseif ($env:BF_VMROOT) { $env:BF_VMROOT } else { Join-Path $HOME 'BluefireVMs' }
+# BF_VMROOT wins; else D:\BluefireVMs on Windows when D: exists (Join-Path throws on a missing drive), else ~/BluefireVMs.
+$VmRoot   = if ($env:BF_VMROOT) { $env:BF_VMROOT } elseif ($IsWindows -and (Test-Path 'D:\')) { 'D:\BluefireVMs' } else { Join-Path $HOME 'BluefireVMs' }
 $IsoDir   = Join-Path $VmRoot 'iso'; if (-not $IsWindows) { New-Item -ItemType Directory -Force $IsoDir | Out-Null }
 $BfExe    = if ($IsWindows) { "$RepoDir\dist\windows\bluefire.exe" } else { Join-Path $RepoDir 'dist/linux/bluefire' }   # the bluefire CLI that runs on this host
 $VmwDir   = 'C:\Program Files\VMware\VMware Workstation'

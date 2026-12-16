@@ -12,6 +12,7 @@ if (-not $DryRun -and (-not $env:DASH_ACCESS_ID -or -not $env:DASH_ACCESS_SECRET
   Write-Host 'push.ps1: set DASH_ACCESS_ID and DASH_ACCESS_SECRET (the Cloudflare Access service token for the dashboard), then run again.'; exit 1
 }
 $Every = 60
+$PveRetries = 2   # Tailscale down: report it on the next push instead of blocking ~10 min inside Invoke-Pve's retries
 
 while ($true) {
   $t0 = Get-Date
