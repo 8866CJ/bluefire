@@ -8,7 +8,7 @@ exec >>"$LOG" 2>&1
 echo "== bf-build $(date -Is)"
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 S=/run/bfscen
-fail() { echo "BF-FAILED: $*"; exit 1; }
+fail() { echo "BF-FAILED: $*"; mkdir -p /var/lib/bluefire; echo '{"stage":"failed"}' >/var/lib/bluefire/status.json; exit 1; }   # status.json: see lab/proxmox/STATUS.md
 
 dev=$(blkid -t LABEL=BFSCEN -o device 2>/dev/null | head -1)
 [ -n "$dev" ] || fail 'no scenario CD (label BFSCEN) attached'

@@ -127,12 +127,15 @@ function Write-PveGuestFile([int]$Id, [string]$Path, [string]$Text) {
     catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
   }
 }
+function Read-PveGuestFile([int]$Id, [string]$Path) {   # agent/file-read: needs VM.GuestAgent.FileRead, not exec. Throws if the file is missing.
+  (Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/agent/file-read?file=$([uri]::EscapeDataString($Path))").content
+}
 function Start-PveStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   # Run $Script as the student in an elevated PowerShell, the way the competitor pastes it. A one-shot scheduled task
   # starts it and is deleted at once (a deleted task keeps running), so the hardening run never sees it.
   $d = 'C:\Windows\Temp\bf-loop'
   Invoke-PveGuest $Id "New-Item -ItemType Directory -Force $d | Out-Null; Remove-Item $d\$Tag.* -Force -ErrorAction SilentlyContinue" | Out-Null
-  Write-PveGuestFile $Id "$d\$Tag.ps1" "Remove-Item -LiteralPath `$PSCommandPath -Force`r`n& {`r`n$Script`r`n} *>&1 | Out-File -Encoding utf8 $d\$Tag.out`r`nSet-Content $d\$Tag.done 'done'`r`n"
+  Write-PveGuestFile $Id "$d\$Tag.ps1" "Remove-Item -LiteralPath `$PSCommandPath -Force`r`nSet-Content $d\step '$Tag'`r`n& {`r`n$Script`r`n} *>&1 | Out-File -Encoding utf8 $d\$Tag.out`r`nSet-Content $d\$Tag.done 'done'`r`nRemove-Item $d\step -Force`r`n"
   $pw = Get-PveStudentPassword
   Invoke-PveGuest $Id @"
 `$ErrorActionPreference = 'Continue'   # schtasks warns on stderr ("/ST is earlier than current time"); that is not a failure
@@ -160,7 +163,7 @@ function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
     if ($s -eq 'gone') { if (++$gone -ge 2) { Write-Warning "$Tag : the job's wrapper is gone without finishing; collecting what it left"; break } } else { $gone = 0 }
     if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15
   }
-  Invoke-PveGuest $Id "if (Test-Path $d\$Tag.out) { Get-Content $d\$Tag.out -Raw -Encoding utf8 }; try { Remove-Item $d\$Tag.* -Force } catch { }" 120
+  Invoke-PveGuest $Id "if (Test-Path $d\$Tag.out) { Get-Content $d\$Tag.out -Raw -Encoding utf8 }; try { Remove-Item $d\$Tag.*, $d\step -Force } catch { }" 120
 }
 
 # ---------- templates: fresh unattended installs on the cluster (lab/fast's method; same answer file + setup as the VMware ones) ----------

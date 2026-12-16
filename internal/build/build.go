@@ -63,7 +63,7 @@ func order(cs []scenario.CheckDef) []scenario.CheckDef {
 }
 
 // Apply plants the scenario on h and installs the engine.
-func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
+func Apply(res *scenario.Resolved, h host.Host, o Options) (_ *Result, err error) {
 	if !host.Exists(h, Marker(h.OS())) {
 		return nil, fmt.Errorf("refusing to build: %s does not exist.\nBluefire deliberately weakens the machine it runs on. Create that file inside a disposable practice VM to confirm this is one", Marker(h.OS()))
 	}
@@ -73,6 +73,17 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	if len(o.EngineBin) == 0 {
 		return nil, fmt.Errorf("no engine binary given")
 	}
+	// Answer-free progress for a lab monitor (engine.Status): stage and counts, never a check ID.
+	status := host.Join(h, o.Paths.Data, engine.StatusName)
+	progress := func(stage string, done int) {
+		j, _ := json.Marshal(engine.Status{Stage: stage, Done: done, Total: len(res.Checks)})
+		h.WriteFile(status, j, 0o644)
+	}
+	defer func() {
+		if err != nil {
+			progress("failed", 0)
+		}
+	}()
 	stash := map[string]map[string]string{"": {}}
 	journal := host.Join(h, o.Paths.Data, journalName)
 	saveJournal := func() {
@@ -91,16 +102,18 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	}
 
 	logf(&o, "== accounts")
+	progress("accounts", 0)
 	if err := applyBase(res, h, stash[""], &o); err != nil {
 		revertBase(h, stash[""])
 		return nil, fmt.Errorf("base setup: %w", err)
 	}
 	saveJournal()
 
-	for _, c := range order(res.Checks) {
+	for i, c := range order(res.Checks) {
 		m, _ := scenario.Module(&c, &res.Facts)
 		stash[c.ID] = map[string]string{}
 		logf(&o, "== %s (%s)", c.ID, c.Type)
+		progress("checks", i+1)
 		ctx := &check.Ctx{Host: h, Stash: stash[c.ID], Rand: res.Source.Stream("check/" + c.ID)}
 		done = append(done, c)
 		if err := m.Inject(ctx); err != nil {
@@ -137,12 +150,14 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	}
 
 	logf(&o, "== README")
+	progress("README", len(res.Checks))
 	if err := writeReadme(res, h); err != nil {
 		undo()
 		return nil, err
 	}
 
 	logf(&o, "== scoring engine")
+	progress("scoring engine", len(res.Checks))
 	secret := res.Source.Stream("image-secret").Bytes(32)
 	bin := seal.AppendTrailer(o.EngineBin, secret[:16])
 	b := &seal.Bundle{Version: 1, ScenarioID: res.Scenario.ID, Name: res.Scenario.Name, Facts: res.Facts,
@@ -166,6 +181,7 @@ func Apply(res *scenario.Resolved, h host.Host, o Options) (*Result, error) {
 	h.Remove(journal)
 	if !o.KeepTools {
 		logf(&o, "== cleanup")
+		progress("cleanup", len(res.Checks))
 		cleanup(h, &o)
 		for _, c := range res.Checks {
 			m, _ := scenario.Module(&c, &res.Facts)

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,6 +100,21 @@ func TestEndToEndUbuntuEasy(t *testing.T) {
 	for _, leak := range []string{string(note), "spare key", "backup tapes", "alarm code", "rm-intruder", "user.unauthorized", "ssh.setting", "PermitRootLogin to", res.Vars["intruder"] + "\" is", "journal.json"} {
 		if strings.Contains(snap, leak) {
 			t.Errorf("image leaks %q in plaintext", leak)
+		}
+	}
+
+	// The lab monitor's status files (build, then engine) carry stage and counts, never a check ID.
+	bst := host.ReadString(h, host.Join(h, engine.DefaultPaths(h.OS()).Data, engine.StatusName))
+	est, _ := os.ReadFile(e.Paths.Status)
+	if want := fmt.Sprintf(`{"stage":"cleanup","done":%d,"total":%d}`, len(res.Checks), len(res.Checks)); bst != want {
+		t.Errorf("build status = %s, want %s", bst, want)
+	}
+	if !strings.Contains(string(est), `"stage":"scoring"`) || !strings.Contains(string(est), `"max":66`) {
+		t.Errorf("engine status = %s", est)
+	}
+	for _, c := range res.Checks {
+		if strings.Contains(bst+string(est), c.ID) {
+			t.Errorf("status leaks check ID %q", c.ID)
 		}
 	}
 

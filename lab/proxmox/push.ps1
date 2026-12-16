@@ -3,7 +3,7 @@
 #   $env:DASH_URL                                   default https://dash.atlhosting.com/api/ingest/bluefire
 #   & .\lab\proxmox\push.ps1 [-Once] [-DryRun]      -Once: one push and exit; -DryRun: print the JSON, send nothing
 # The Proxmox API token stays in the environment (pvel.ps1 reads it); it is never part of the payload.
-param([switch]$Once, [switch]$DryRun, [switch]$NoGuest)   # -NoGuest: no guest-agent exec (read-only token; see snapshot.ps1)
+param([switch]$Once, [switch]$DryRun, [switch]$NoGuest, [switch]$StatusFile)   # -NoGuest: no guest-agent exec; -StatusFile: build/round/score from file-read of the answer-free status files (lab/proxmox/STATUS.md)
 if ($PSVersionTable.PSVersion.Major -lt 7) { & pwsh.exe -NoProfile -File $PSCommandPath @args; exit $LASTEXITCODE }
 . (Join-Path $PSScriptRoot 'snapshot.ps1')
 $ErrorActionPreference = 'Continue'
@@ -18,7 +18,7 @@ $PveRetries = 2   # Tailscale down: report it on the next push instead of blocki
 
 while ($true) {
   $t0 = Get-Date
-  $s = Get-BfLabSnapshot -NoGuest:$NoGuest
+  $s = Get-BfLabSnapshot -NoGuest:$NoGuest -StatusFile:$StatusFile
   # Per-VM Proxmox snapshots (name + snaptime); 'current' is the live state, not a snapshot.
   foreach ($v in $s.vms) {
     $v.snapshots = @()

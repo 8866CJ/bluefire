@@ -33,7 +33,9 @@ function Resume-WindowsUpdate {
   }
   $wuWas.Clear()
 }
-function Stop-Failed([string]$Why) { Remove-BuildExclusion; Resume-WindowsUpdate; "BF-FAILED: $Why"; Stop-Transcript | Out-Null; exit 1 }
+function Stop-Failed([string]$Why) { Remove-BuildExclusion; Resume-WindowsUpdate; "BF-FAILED: $Why"
+  New-Item -ItemType Directory -Force C:\ProgramData\Bluefire | Out-Null; Set-Content C:\ProgramData\Bluefire\status.json '{"stage":"failed"}'   # lab/proxmox/STATUS.md
+  Stop-Transcript | Out-Null; exit 1 }
 
 $tools = Split-Path -Parent $PSCommandPath
 $scen = (Get-Volume | Where-Object FileSystemLabel -eq 'BFSCEN' | Select-Object -First 1).DriveLetter

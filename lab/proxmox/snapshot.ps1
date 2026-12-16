@@ -66,14 +66,30 @@ print(json.dumps({
 PY
 '@
 
+# -StatusFile: the same fields from two fixed, answer-free files read with agent/file-read (VM.GuestAgent.FileRead, no
+# exec; lab/proxmox/STATUS.md): the engine's/build's status.json and the round loop's step file. No log lines, no
+# hardening-log counts: a build log names the planted checks.
+function Get-BfGuestStatus([int]$Id, [bool]$Linux) {
+  $f, $sf = if ($Linux) { '/var/lib/bluefire/status.json', '/var/run/bf-loop/step' } else { 'C:\ProgramData\Bluefire\status.json', 'C:\Windows\Temp\bf-loop\step' }
+  # No status.json yet (booting, an image built before it existed, agent down, no FileRead): the error ends the job without
+  # output and the VM shows 'checking…'. No step file is the normal case outside a round.
+  $st = Read-PveGuestFile $Id $f | ConvertFrom-Json; $sc = $st.score
+  @{ launch = $true; bluefire = ($st.stage -eq 'scoring'); checks = [int]$st.done; total = [int]$st.total
+     stage = $(if ($st.stage -notin 'checks', 'failed', 'scoring') { "$($st.stage)" } else { '' }); failed = $(if ($st.stage -eq 'failed') { 'build failed' } else { '' })
+     tail = @(); step = "$(try { Read-PveGuestFile $Id $sf } catch { })".Trim(); cpFixed = $null; cpWarn = $null; cpLast = @()
+     score = if ($sc) { @{ p = $sc.points; pen = $sc.penalties; max = $sc.max; found = $sc.found; scored = $sc.scored; el = $sc.elapsed; lim = $sc.time_limit; wait = [bool]$sc.waiting; seq = $sc.seq } } } | ConvertTo-Json -Compress -Depth 4
+}
+$script:GuestStatusFn = ${function:Get-BfGuestStatus}.ToString()
+
 # Shape (all plain values; see push.ps1 for what the web dashboard adds):
 #   as_of ISO time, error string|null, node {...}|null, pool {...}|null (first of pools), pools [ {...} per practice pool ], cluster { nodes[], vms[] (every visible VM, any pool), storages[] }, vms [ per-VM objects ], templates [ {id,name,running} ],
 #   results [ last 6 rows of results.ndjson ]
-function Get-BfLabSnapshot([switch]$NoGuest) {
+function Get-BfLabSnapshot([switch]$NoGuest, [switch]$StatusFile) {
   # -NoGuest: never run the guest-agent probe (it is /agent/exec: a script as SYSTEM/root inside each practice VM, which
-  # needs VM.GuestAgent.Unrestricted). Use it with a read-only token; build/round/score fields then stay empty.
+  # needs VM.GuestAgent.Unrestricted). Use it with a read-only token; build/round/score fields then stay empty unless
+  # -StatusFile also fills them from the guest's status files (file-read only; see Get-BfGuestStatus).
   $S = $script:BfSnapState; $now = Get-Date; $PveScript = $script:SnapPveScript
-  $GuestProbe = $script:GuestProbe; $GuestProbeL = $script:GuestProbeL   # for the thread jobs' $using:
+  $GuestProbe = $script:GuestProbe; $GuestProbeL = $script:GuestProbeL; $GuestStatusFn = $script:GuestStatusFn   # for the thread jobs' $using:
   $snap = [ordered]@{ as_of = $now.ToString('o'); error = $null; node = $null; pool = $null; pools = @(); cluster = $null; vms = @(); templates = @(); results = @() }
   try {
     $c = Get-PveCfg
@@ -121,8 +137,11 @@ function Get-BfLabSnapshot([switch]$NoGuest) {
         $o = Receive-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force; $S.jobs.Remove($id)
         if ($o) { try { $S.guest[$id] = "$o" | ConvertFrom-Json; $S.guestAt[$id] = $now } catch { } }
       }
-      if (-not $NoGuest -and -not $S.jobs.ContainsKey($id)) {
-        $S.jobs[$id] = if (Test-LinuxVm $r $vms[$id]) { Start-ThreadJob { . $using:PveScript; Invoke-PveGuestSh $using:id $using:GuestProbeL 25 } }
+      if ($S.jobs.ContainsKey($id)) { continue }
+      $lin = Test-LinuxVm $r $vms[$id]
+      if ($StatusFile) { $S.jobs[$id] = Start-ThreadJob { . $using:PveScript; & ([scriptblock]::Create($using:GuestStatusFn)) $using:id $using:lin } }
+      elseif (-not $NoGuest) {
+        $S.jobs[$id] = if ($lin) { Start-ThreadJob { . $using:PveScript; Invoke-PveGuestSh $using:id $using:GuestProbeL 25 } }
                        else { Start-ThreadJob { . $using:PveScript; Invoke-PveGuest $using:id $using:GuestProbe 25 } }
       }
     }
@@ -162,7 +181,7 @@ function Get-BfLabSnapshot([switch]$NoGuest) {
       $o.guest_ready = $true
 
       if ($v.status -eq 'building') {
-        $total = Get-TotalChecks $v.scenario; $el = $now - [datetime]$v.created
+        $total = if ($g.total) { $g.total } else { Get-TotalChecks $v.scenario }; $el = $now - [datetime]$v.created
         $pct, $what = if ($g.failed) { 100, 'FAILED' }
           elseif ($g.stage -match 'cleanup') { 97, 'cleanup' } elseif ($g.stage -match 'scoring engine') { 94, 'installing the scoring engine' }
           elseif ($g.stage -match 'README') { 92, 'writing the README' }
