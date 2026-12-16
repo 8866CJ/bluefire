@@ -39,7 +39,10 @@ users:
 services:
   critical: []
 business_dirs: ['C:\Surveys']
+software:
+  required: [Chrome]
 firewall: windows
+packages: {msi_cache: ./installers}
 penalty_points: 6
 engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
 
@@ -114,7 +117,7 @@ checks:
   # Browser policies
   - {id: chrome-force, type: win.registry, group: browser, params: {title: "Chrome policy force-installs an extension", type: REG_SZ, key: 'HKLM\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist', value: "1", expect: "~^-$", plant: "${extid};https://clients2.google.com/service/update2/crx", default: "-"}, after: [fq-ext], early_penalty: 3}
   - {id: edge-force, type: win.registry, group: browser, params: {title: "Edge policy force-installs an extension", type: REG_SZ, key: 'HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist', value: "1", expect: "~^-$", plant: "${extid};https://clients2.google.com/service/update2/crx", default: "-"}}
-  - {id: chrome-devmode, type: win.registry, group: browser, params: {title: "Chrome policy allows developer-mode (unpacked) extensions", key: 'HKLM\SOFTWARE\Policies\Google\Chrome', value: DeveloperToolsAvailability, expect: "~^(2|-)$", plant: "1", default: "-"}}
+  - {id: edge-smartscreen, type: win.registry, group: browser, params: {title: "Edge policy turns Microsoft Defender SmartScreen off", key: 'HKLM\SOFTWARE\Policies\Microsoft\Edge', value: SmartScreenEnabled, expect: "~^(1|-)$", plant: "0", default: "-"}}
 
   # What the contractor left behind
   - {id: shell, type: win.registry, points: 7, params: {title: "Winlogon Shell starts an extra program with the desktop", type: REG_SZ, key: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon', value: Shell, expect: '~(?i)^\s*explorer\.exe\s*$', plant: 'explorer.exe, C:\ProgramData\${shellexe}', default: "explorer.exe"}, after: [fq-shell], early_penalty: 3}

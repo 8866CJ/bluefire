@@ -21,7 +21,7 @@ A contract CAD technician worked here over the summer. Since then the office has
 
 The firm uses Google Chrome as its only web browser and it must stay installed. Staff open spreadsheets and letters from clients, so Office must not run macros from documents without asking. The firm has not approved any browser extensions, "cleaner" utilities or remote-control software.
 
-Everything under C:\Surveys is business data, including any audio and video files, and must not be deleted.
+Everything under C:\Surveys is business data, including any audio and video files, and must not be deleted. Employees need Chrome to do their jobs; this software must stay installed.
 
 Company policy is to use Windows Defender Firewall as the host firewall on this machine. Do not replace it with a different firewall.
 

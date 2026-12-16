@@ -218,11 +218,11 @@
 - How to fix: Set HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist\1 to a value matching ^-$.
 - Planted by the build: set HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist\1 to kbfnbcaeplbcioakkpcpgfkobkghlhen;https://clients2.google.com/service/update2/crx
 
-### 28. Chrome policy allows developer-mode (unpacked) extensions — part of group `browser` (10 pts, proportional)
+### 28. Edge policy turns Microsoft Defender SmartScreen off — part of group `browser` (10 pts, proportional)
 
-- Check: `chrome-devmode` (`win.registry`, Service hardening)
-- How to fix: Set HKLM\SOFTWARE\Policies\Google\Chrome\DeveloperToolsAvailability to a value matching ^(2|-)$.
-- Planted by the build: set HKLM\SOFTWARE\Policies\Google\Chrome\DeveloperToolsAvailability to 1
+- Check: `edge-smartscreen` (`win.registry`, Service hardening)
+- How to fix: Set HKLM\SOFTWARE\Policies\Microsoft\Edge\SmartScreenEnabled to a value matching ^(1|-)$.
+- Planted by the build: set HKLM\SOFTWARE\Policies\Microsoft\Edge\SmartScreenEnabled to 0
 
 ### 29. Winlogon Shell starts an extra program with the desktop — +7 pts
 
@@ -348,6 +348,13 @@
 - Check: `auto-user-authorized-jago` (`user.authorized`, Accounts)
 - How to fix: Do not delete accounts that the README lists as authorized. Recreate jago to clear the penalty.
 - Planted by the build: ensure user jago exists
+- Generated automatically from the README facts.
+
+### 9. Required software Chrome was removed — -6 pts
+
+- Check: `auto-program-required-chrome` (`program.required`, Packages and malware)
+- How to fix: The README lists Chrome as required or authorized. Reinstall it.
+- Planted by the build: install package Chrome if missing
 - Generated automatically from the README facts.
 
 ## Engine
