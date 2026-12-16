@@ -9,7 +9,7 @@ no network access.
 | Component | Binary | Runs where | Job |
 |---|---|---|---|
 | CLI | `bluefire` | author's machine and inside the guest | `validate`, `plan`, `build`, `revert`, `readme`, `key`, `schema`, `types`, `examples`, `ui`, `scoreboard`, `coverage`, `selftest` |
-| Scoring engine | `bluefire-engine` | inside the guest, as a systemd unit / Windows service | scores on an interval and on demand, writes the report, notifies, posts to the scoreboard |
+| Scoring engine | `bluefire-engine` | inside the guest, as a systemd unit / Windows service / FreeBSD rc.d service | scores on an interval and on demand, writes the report, notifies, posts to the scoreboard |
 | Web builder | served by `bluefire ui` on 127.0.0.1 | author's machine | visual scenario editor, live validation, README preview, YAML import/export, autosaved drafts |
 | Scoreboard | `bluefire scoreboard` | one lab machine | receives signed score updates, shows teams, timeline, round timer |
 
@@ -22,7 +22,7 @@ cmd/bluefire, cmd/bluefire-engine
 internal/schema      JSON-Schema subset validator that works on YAML nodes (keeps line numbers)
 internal/scenario    load, validate, resolve (seed, pools, variables)
 internal/rng         deterministic generator (HMAC-SHA256 DRBG) with named sub-streams
-internal/host        Host interface + linux, windows and in-memory fake implementations
+internal/host        Host interface + linux, windows, freebsd and in-memory fake implementations
 internal/check       check-module interface, registry, lifecycle harness
 internal/checks      the catalog, one file per category
 internal/seal        sealed bundle (AES-256-GCM), answer hashing, integrity
@@ -44,7 +44,7 @@ the builder UI can never disagree).
 bluefire: 1                    # format version
 id: mint21-ssh-medium
 name: Harbor Freight Logistics
-target: {os: mint, versions: ["21"]}     # ubuntu | mint | debian | windows | windows-server
+target: {os: mint, versions: ["21"]}     # ubuntu | mint | debian | windows | windows-server | freebsd
 difficulty: medium
 seed: 4242                     # default seed; --seed overrides
 story: {company: ..., text: ...}
@@ -54,11 +54,11 @@ users:
   standard: [tobias, mina]
 services: {critical: [ssh]}    # required; everything else is fair game for scored removal
 software: {required: [firefox], authorized_tools: [nmap]}
-firewall: ufw                  # naming another firewall + UFW checks is a validation error
+firewall: ufw                  # naming another firewall + UFW checks is a validation error (FreeBSD: pf, ipfw or none)
 routes_traffic: false
 domain: corp.internal          # Windows Server only: the lab promotes it to the first DC of this domain before the build (services.critical must list ad and dns)
 business_dirs: [/srv/media]
-packages: {deb_cache: ./debs, msi_cache: ./msi}
+packages: {deb_cache: ./debs, msi_cache: ./msi}   # FreeBSD: pkg_cache: ./pkgs
 engine: {interval: 60, notifications: true, sounds: false, scoreboard: {url: ..., round_key: ...}}
 vars:   {intruder: {pick_from: [mallory, drago, vex]}}   # seed picks one; use as ${intruder}
 checks:
@@ -131,7 +131,7 @@ points) subtracts while it fails.
 Modules never shell out directly. They talk to `host.Host`: files, accounts,
 groups, services (startup type *and* running state), packages, key/value policy
 stores (sysctl, secedit, auditpol, Defender preferences), the Windows registry,
-and a `Run` escape hatch. Three implementations: `linux`, `windows`, and `fake`
+and a `Run` escape hatch. Four implementations: `linux`, `windows`, `freebsd` (pw, sysrc/service, pkg, sysctl/kldstat/chflags), and `fake`
 (in-memory, used by unit tests, the lifecycle harness, golden tests and the
 builder UI's preview). `linux` and `fake` accept a root prefix so file-based
 logic can also be tested against a temp directory.
