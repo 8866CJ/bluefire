@@ -382,6 +382,9 @@ there, and how it exports patches.
 > `lab/proxmox/RUNBOOK-LINUX-HOST.md`, which the Linux host sends as its own patch. Until that file exists, use
 > sections 3 to 9. Do not write host-specific details here.
 
+Its day-to-day runbook, `lab/proxmox/RUNBOOK-LINUX-HOST.md`, comes through its own PR from the Linux host; link and read it
+next to this file once merged.
+
 Expected content of that file: tool versions (`xorriso`, `openssl`, `python3`), where the vendor ISOs and their
 checksums are kept (`BFL_ISODIR`), `cpBranch` practice, distro-specific failure modes (Ubuntu 24.04 installer reboot,
 Mint, Debian `noexec` `/run`, FreeBSD agent `PATH`), and how it exports patches.

@@ -46,24 +46,26 @@ separate (RUNBOOK section 6).
 
 ## What to do next
 
-1. **Blind-2.** A scenario author (not the player) writes the next batch on a `blind-2` branch. Aim for the weak
-   spots the blind-1 misses showed, and for OS coverage where there is none (Ubuntu 22.04/24.04, Mint 22). Run `make test`
-   on the branch; hosts play without opening the yaml (RUNBOOK section 6).
-2. **Regression sweep.** Replay every ready-made scenario (29 now, 34 with blind-1 once it is merged and no longer blind)
-   with the current toolkit, three VMs at a time per pool, Windows cycle 2 Server/1 Win11 then 2 Win11/1 Server, one VM
-   per Linux distro. Log each with `note: regression sweep`. Anything below 100% is either a toolkit bug (fix, replay) or
-   a scenario bug (report to the author).
-3. **Decide `windows` into `main`.** Merger's call. Options: merge `windows` into `main` (one history, one README, `windows/`
-   beside `freebsd/`), or keep two branches and merge `main` into `windows` regularly. Whichever is chosen, update the
-   toolkit's AGENTS.md and `pve.ps1` (`$CpZip`/`$CpDir` name a fork branch of the toolkit).
-4. **Get blind-1 and the docs PRs merged**, then ask the Linux host to send `RUNBOOK-LINUX-HOST.md` by patch
-   (`RUNBOOK-WINDOWS-HOST.md` is already merged).
-5. **Pipeline hardening (small PRs):** make the toolkit checkout path and `$CpZip` in `pve.ps1` configurable
-   (environment variable, no hard-coded user path); stop tracking `lab/proxmox/pve.json`
-   (`git rm --cached lab/proxmox/pve.json`, after each host has its own copy; it names the cluster's node and storage);
-   rotate the API token after the competition season (it was once pasted in a chat).
-6. **Open TODO items** in [TODO.md](../TODO.md): lived-in images, more Windows policy and rights checks, AD and IIS
-   depth, more forensics question types.
+The pipeline is paused until the move to the Grok-based VM. After the switch, in this order:
+
+1. **Play blind-2.** Another author is writing it on a `blind-2` branch. Hosts play without opening the yaml (RUNBOOK
+   section 6) and report first-pass and replay scores separately.
+2. **Finish the Windows regression sweep** with toolkit commit `0617df6`: replay every Windows scenario (23 now) with that
+   toolkit, three VMs at a time (2 Server/1 Win11, then 2 Win11/1 Server), `note: regression sweep` in `results.ndjson`.
+   Anything below 100% is a toolkit bug (fix, replay) or a scenario bug (report to the author). Do the Linux/FreeBSD sweep
+   after, one VM per distro.
+3. **Review and merge the independent test-suite PRs** from the `indep-tests` session.
+4. **Ian's decision: merge `windows` into `main`?** Options: merge `windows` into `main` (one history, `windows/` beside
+   `freebsd/`), or keep two branches and merge `main` into `windows` regularly. Whichever is chosen, update the toolkit's
+   AGENTS.md and `pve.ps1` (`$CpZip`/`$CpDir` name a fork branch of the toolkit).
+5. **Host runbooks:** `lab/proxmox/RUNBOOK-WINDOWS-HOST.md` (with `lab/proxmox/tools/`) is merged;
+   `lab/proxmox/RUNBOOK-LINUX-HOST.md` comes through its own PR from the Linux host. Read both next to the main RUNBOOK.
+6. **Merge `blind-1` and the docs PRs**, and add the `blind-1` scores to the table above.
+7. **Pipeline hardening (small PRs):** make the toolkit checkout path and `$CpZip` in `pve.ps1` configurable; stop tracking
+   `lab/proxmox/pve.json` (`git rm --cached`, after each host has its own copy); rotate the API token (it was once pasted
+   in a chat).
+8. **Open TODO items** in [TODO.md](../TODO.md): lived-in images, more Windows policy and rights checks, AD and IIS depth,
+   more forensics question types.
 
 ## Where things live
 
