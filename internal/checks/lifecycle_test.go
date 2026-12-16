@@ -11,6 +11,9 @@ func fakeFor(os string) *host.Fake {
 	if os == "windows" {
 		return host.NewFakeWindows(false)
 	}
+	if os == "freebsd" {
+		return host.NewFakeFreeBSD()
+	}
 	return host.NewFakeLinux("ubuntu", "22.04")
 }
 

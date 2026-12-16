@@ -4,20 +4,15 @@ package host
 
 import (
 	"bytes"
-	"context"
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -50,167 +45,22 @@ func (l *Linux) Distro() Distro {
 	return d
 }
 
-func wrap(path string, err error) error {
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s: %w", path, ErrNotExist)
-	}
-	return err
-}
-
-func (l *Linux) ReadFile(p string) ([]byte, error) {
-	b, err := os.ReadFile(p)
-	return b, wrap(p, err)
-}
-
+func (l *Linux) ReadFile(p string) ([]byte, error) { return uxReadFile(p) }
 func (l *Linux) WriteFile(p string, data []byte, mode uint32) error {
-	// Write through symlinks (conf-enabled/x → conf-available/x) instead of
-	// replacing the link with a regular file.
-	if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
-		if target, err := filepath.EvalSymlinks(p); err == nil {
-			p = target
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	tmp := p + ".bftmp"
-	if err := os.WriteFile(tmp, data, os.FileMode(mode&0o777)); err != nil {
-		return err
-	}
-	// Keep ownership of an existing file.
-	if st, err := os.Stat(p); err == nil {
-		if s, ok := st.Sys().(*syscall.Stat_t); ok {
-			os.Chown(tmp, int(s.Uid), int(s.Gid))
-		}
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return l.Chmod(p, mode)
+	return uxWriteFile(p, data, mode)
 }
-
-func (l *Linux) Remove(p string) error {
-	err := os.Remove(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-func (l *Linux) RemoveAll(p string) error { return os.RemoveAll(p) }
-func (l *Linux) MkdirAll(p string, mode uint32) error {
-	return os.MkdirAll(p, os.FileMode(mode&0o777))
-}
-
-func unixMode(m os.FileMode) uint32 {
-	u := uint32(m.Perm())
-	if m&os.ModeSetuid != 0 {
-		u |= 0o4000
-	}
-	if m&os.ModeSetgid != 0 {
-		u |= 0o2000
-	}
-	if m&os.ModeSticky != 0 {
-		u |= 0o1000
-	}
-	return u
-}
-
-func goMode(u uint32) os.FileMode {
-	m := os.FileMode(u & 0o777)
-	if u&0o4000 != 0 {
-		m |= os.ModeSetuid
-	}
-	if u&0o2000 != 0 {
-		m |= os.ModeSetgid
-	}
-	if u&0o1000 != 0 {
-		m |= os.ModeSticky
-	}
-	return m
-}
-
-func (l *Linux) info(st os.FileInfo) FileInfo {
-	fi := FileInfo{Mode: unixMode(st.Mode()), Size: st.Size(), IsDir: st.IsDir()}
-	if s, ok := st.Sys().(*syscall.Stat_t); ok {
-		fi.Owner, fi.Group = strconv.Itoa(int(s.Uid)), strconv.Itoa(int(s.Gid))
-		us, _ := l.Users()
-		for _, u := range us {
-			if u.UID == int(s.Uid) {
-				fi.Owner = u.Name
-				break
-			}
-		}
-		gs, _ := l.Groups()
-		for _, g := range gs {
-			if g.GID == int(s.Gid) {
-				fi.Group = g.Name
-				break
-			}
-		}
-	}
-	return fi
-}
-
-func (l *Linux) Stat(p string) (FileInfo, error) {
-	st, err := os.Lstat(p)
-	if err != nil {
-		return FileInfo{}, wrap(p, err)
-	}
-	return l.info(st), nil
-}
-
-func (l *Linux) Chmod(p string, mode uint32) error { return wrap(p, os.Chmod(p, goMode(mode))) }
-
-func (l *Linux) Chown(p, user, group string) error {
-	uid, gid := -1, -1
-	if user != "" {
-		u, ok := FindUser(l, user)
-		if !ok {
-			return fmt.Errorf("chown: user %s: %w", user, ErrNotExist)
-		}
-		uid = u.UID
-	}
-	if group != "" {
-		g, ok := FindGroup(l, group)
-		if !ok {
-			return fmt.Errorf("chown: group %s: %w", group, ErrNotExist)
-		}
-		gid = g.GID
-	}
-	return wrap(p, os.Lchown(p, uid, gid))
-}
-
-func (l *Linux) List(dir string) ([]string, error) {
-	es, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, wrap(dir, err)
-	}
-	var out []string
-	for _, e := range es {
-		out = append(out, e.Name())
-	}
-	sort.Strings(out)
-	return out, nil
-}
+func (l *Linux) Remove(p string) error                { return uxRemove(p) }
+func (l *Linux) RemoveAll(p string) error             { return os.RemoveAll(p) }
+func (l *Linux) MkdirAll(p string, mode uint32) error { return uxMkdirAll(p, mode) }
+func (l *Linux) Stat(p string) (FileInfo, error)      { return uxStat(l, p) }
+func (l *Linux) Chmod(p string, mode uint32) error    { return uxChmod(p, mode) }
+func (l *Linux) Chown(p, user, group string) error    { return uxChown(l, p, user, group) }
+func (l *Linux) List(dir string) ([]string, error)    { return uxList(dir) }
 
 var skipWalk = map[string]bool{"/proc": true, "/sys": true, "/dev": true, "/run": true, "/snap": true}
 
 func (l *Linux) Walk(root string, fn func(string, FileInfo) error) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() && skipWalk[p] {
-			return filepath.SkipDir
-		}
-		st, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		fi := FileInfo{Mode: unixMode(st.Mode()), Size: st.Size(), IsDir: st.IsDir()}
-		return fn(p, fi)
-	})
+	return uxWalk(root, skipWalk, fn)
 }
 
 func (l *Linux) Users() ([]User, error) {
@@ -476,8 +326,6 @@ func (l *Linux) Service(name string) (Service, error) {
 	return s, nil
 }
 
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
-
 func (l *Linux) ServiceSet(name, startup string, active *bool) error {
 	units := l.units(name)
 	if len(units) == 0 && !fileExists("/etc/init.d/"+name) {
@@ -609,19 +457,23 @@ func (l *Linux) dconf(user string, args ...string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("user %s: %w", user, ErrNotExist)
 	}
-	// Never let the caller's own session leak in (root's XDG_RUNTIME_DIR over SSH).
-	pre := []string{"-u", user, "--", "env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS", "HOME=" + u.Home}
-	if fileExists("/run/user/" + strconv.Itoa(u.UID)) {
-		pre = append(pre, "XDG_RUNTIME_DIR=/run/user/"+strconv.Itoa(u.UID))
+	// Run as the user directly, with only these variables: never the caller's own session (root's XDG_RUNTIME_DIR
+	// over SSH), and no helper binary in between that the scenario may have made set-uid (see uxRunAs).
+	run := strconv.Itoa(u.UID)
+	env := []string{"LC_ALL=C", "HOME=" + u.Home, "USER=" + user, "LOGNAME=" + user,
+		"PATH=/usr/local/bin:/usr/bin:/bin"}
+	if fileExists("/run/user/" + run) {
+		env = append(env, "XDG_RUNTIME_DIR=/run/user/"+run)
 	}
+	name, cargs := "/usr/bin/dconf", args
 	if args[0] != "read" {
-		if fileExists("/run/user/" + strconv.Itoa(u.UID) + "/bus") {
-			pre = append(pre, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"+strconv.Itoa(u.UID)+"/bus")
+		if fileExists("/run/user/" + run + "/bus") {
+			env = append(env, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"+run+"/bus")
 		} else {
-			pre = append(pre, "dbus-run-session", "--")
+			name, cargs = "/usr/bin/dbus-run-session", append([]string{"--", "/usr/bin/dconf"}, args...)
 		}
 	}
-	out, code, err := l.Run("runuser", append(append(pre, "dconf"), args...)...)
+	out, code, err := uxRunAs(l.CmdTimeout, u.UID, u.GID, env, name, cargs...)
 	if err != nil {
 		return "", err
 	}
@@ -676,28 +528,8 @@ func (l *Linux) RegSet(string, string, string, string) error { return ErrUnsuppo
 func (l *Linux) RegDel(string, string) error                 { return ErrUnsupported }
 
 func (l *Linux) Run(name string, args ...string) (string, int, error) {
-	limit := l.CmdTimeout
-	if limit <= 0 {
-		limit = 20 * time.Minute
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	cmd.WaitDelay = 10 * time.Second // don't block on a pipe held open by a grandchild after the kill
-	out, err := cmd.CombinedOutput()
-	if ctx.Err() == context.DeadlineExceeded {
-		return string(out), -1, fmt.Errorf("%s timed out after %s", name, limit)
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return string(out), ee.ExitCode(), nil
-	}
-	if err != nil {
-		return string(out), -1, err
-	}
-	return string(out), 0, nil
+	return uxRun(l.CmdTimeout, []string{"LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}, "", name, args...)
 }
 
 // SetPkgCache makes package installs use only the given directory of .deb files.

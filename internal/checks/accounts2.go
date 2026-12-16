@@ -19,7 +19,7 @@ func notYou(param string) func(P, *Facts) []string {
 
 func init() {
 	check.Register(&check.Type{
-		Name: "user.hidden_uid0", Category: "Accounts", OS: linux,
+		Name: "user.hidden_uid0", Category: "Accounts", OS: unix,
 		Summary: "A second account with UID 0 hides among the users; scored when it is removed (or given a normal UID).",
 		Params:  []check.Param{str("user", "Name of the hidden root-equivalent account.", true)},
 		Validate: func(p P, f *Facts) []string {
@@ -33,7 +33,7 @@ func init() {
 			Fix: func(h host.Host) error { return h.UserDel("sysbackup") }}},
 	})
 	check.Register(&check.Type{
-		Name: "user.system_shell", Category: "Accounts", OS: linux,
+		Name: "user.system_shell", Category: "Accounts", OS: unix,
 		Summary: "A system account (games, www-data, …) has a login shell; scored when it is set back to nologin/false.",
 		Params: []check.Param{str("user", "Existing system account, e.g. games.", true),
 			{Name: "shell", Kind: "string", Default: "/bin/bash", Help: "Login shell to plant."}},
@@ -44,21 +44,21 @@ func init() {
 			}}},
 	})
 	check.Register(&check.Type{
-		Name: "user.empty_password", Category: "Accounts", OS: both,
+		Name: "user.empty_password", Category: "Accounts", OS: allOS,
 		Summary:  "An authorized user has no password at all; scored when a password is set (or the account is locked).",
 		Params:   []check.Param{str("user", "Authorized account to strip the password from.", true)},
 		Validate: notYou("user"),
 		New:      func(p P, f *Facts) check.Module { return &weakPass{user: p.Str("user")} },
 		// On Windows an existing password cannot be read back, so Revert can only
 		// restore accounts the check created; the Windows fixtures use a new account.
-		Fixtures: []check.Fixture{
-			{Name: "blank", OS: "linux", Params: P{"user": "tobias"},
+		Fixtures: alsoBSD(
+			check.Fixture{Name: "blank", OS: "linux", Params: P{"user": "tobias"},
 				Fix: func(h host.Host) error { return h.SetPassword("tobias", "Vq7!marble-Orbit", "fixsalt") }},
-			{Name: "blank-win", OS: "windows", Params: P{"user": "quill"},
-				Fix: func(h host.Host) error { return h.SetPassword("quill", "Vq7!marble-Orbit", "") }}},
+			check.Fixture{Name: "blank-win", OS: "windows", Params: P{"user": "quill"},
+				Fix: func(h host.Host) error { return h.SetPassword("quill", "Vq7!marble-Orbit", "") }}),
 	})
 	check.Register(&check.Type{
-		Name: "user.weak_password", Category: "Accounts", OS: both,
+		Name: "user.weak_password", Category: "Accounts", OS: allOS,
 		Summary: "An account has a weak, known password (list it in the README for an admin); scored when the password is changed.",
 		Params: []check.Param{str("user", "Account that gets the weak password.", true),
 			str("password", "The weak password to plant, e.g. stormsend.", true)},
@@ -72,14 +72,14 @@ func init() {
 			return out
 		},
 		New: func(p P, f *Facts) check.Module { return &weakPass{user: p.Str("user"), weak: p.Str("password")} },
-		Fixtures: []check.Fixture{
-			{Name: "word", OS: "linux", Params: P{"user": "mina", "password": "stormsend"},
+		Fixtures: alsoBSD(
+			check.Fixture{Name: "word", OS: "linux", Params: P{"user": "mina", "password": "stormsend"},
 				Fix: func(h host.Host) error { return h.SetPassword("mina", "Vq7!marble-Orbit", "fixsalt") }},
-			{Name: "word-win", OS: "windows", Params: P{"user": "quill", "password": "stormsend"},
-				Fix: func(h host.Host) error { return h.SetPassword("quill", "Vq7!marble-Orbit", "") }}},
+			check.Fixture{Name: "word-win", OS: "windows", Params: P{"user": "quill", "password": "stormsend"},
+				Fix: func(h host.Host) error { return h.SetPassword("quill", "Vq7!marble-Orbit", "") }}),
 	})
 	check.Register(&check.Type{
-		Name: "task.group", Category: "Accounts", OS: both,
+		Name: "task.group", Category: "Accounts", OS: allOS,
 		Summary: "README task: create a group and add the named users to it.",
 		Params: []check.Param{str("group", "Group the competitor must create.", true),
 			{Name: "members", Kind: "list", Required: true, Help: "Users who must be members."}},
@@ -92,7 +92,7 @@ func init() {
 			}}},
 	})
 	check.Register(&check.Type{
-		Name: "task.user_create", Category: "Accounts", OS: both,
+		Name: "task.user_create", Category: "Accounts", OS: allOS,
 		Summary: "README task: create an account for a new employee (optionally as an administrator).",
 		Params: []check.Param{str("user", "Account the competitor must create. Do not also list it under users.", true),
 			{Name: "admin", Kind: "bool", Default: false, Help: "Whether the new account must be an administrator."}},
@@ -115,7 +115,7 @@ func init() {
 			}}},
 	})
 	check.Register(&check.Type{
-		Name: "task.password_expire", Category: "Accounts", OS: both,
+		Name: "task.password_expire", Category: "Accounts", OS: allOS,
 		Summary:  "README task: force a user to change their password at next login.",
 		Params:   []check.Param{str("user", "Authorized account.", true)},
 		Validate: notYou("user"),
@@ -239,7 +239,7 @@ func (m *weakPass) Inject(c *Ctx) error {
 	if err := ensureUser(c, m.user); err != nil {
 		return err
 	}
-	if u, _ := host.FindUser(c.Host, m.user); c.Host.OS() == "linux" {
+	if u, _ := host.FindUser(c.Host, m.user); unixLike(c.Host) {
 		c.Stash["hash"] = u.Hash
 	}
 	return c.Host.SetPassword(m.user, m.weak, c.Rand.From("abcdefghijklmnopqrstuvwxyz", 12))
@@ -249,7 +249,7 @@ func (m *weakPass) Check(c *Ctx) (check.State, string) {
 	if !ok {
 		return check.Fail, ev("user %s was deleted instead of being given a strong password", m.user)
 	}
-	if m.weak == "" && u.Disabled && c.Host.OS() == "linux" && len(u.Hash) > 1 {
+	if m.weak == "" && u.Disabled && unixLike(c.Host) && len(u.Hash) > 1 {
 		return check.Pass, ev("account %s is locked and has a password hash", m.user)
 	}
 	same, err := c.Host.PasswordIs(m.user, m.weak)

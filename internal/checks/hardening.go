@@ -89,7 +89,7 @@ func init() {
 		return styleEquals
 	}
 	check.Register(&check.Type{
-		Name: "config.setting", Category: "Service hardening", OS: both,
+		Name: "config.setting", Category: "Service hardening", OS: allOS,
 		Summary: "Generic: a key in any text config file has an insecure value; scored when it meets the expectation. Use it for software Bluefire has no dedicated check for.",
 		Params:  append([]check.Param{str("path", "Config file.", true), fmtParam, secParam, str("title", "Answer-key title (optional).", false)}, kvParams...),
 		New: func(p P, f *Facts) check.Module {
@@ -102,13 +102,15 @@ func init() {
 		},
 		Fixtures: []check.Fixture{{Name: "hosts-allow", OS: "linux", Params: P{"path": "/etc/default/ufw", "key": "IPV6", "expect": "yes", "plant": "no"},
 			Fix: func(h host.Host) error { return setFile(h, styleEquals, "/etc/default/ufw", "IPV6", "yes") }},
+			{Name: "bsd-app", OS: "freebsd", Params: P{"path": "/usr/local/etc/app.conf", "key": "debug", "expect": "false", "plant": "true"},
+				Fix: func(h host.Host) error { return setFile(h, styleEquals, "/usr/local/etc/app.conf", "debug", "false") }},
 			{Name: "win-ini", OS: "windows", Params: P{"path": `C:\inetpub\app.ini`, "format": "ini", "section": "security", "key": "debug", "expect": "false", "plant": "true"},
 				Fix: func(h host.Host) error {
 					return setFile(h, iniStyle{"security"}, `C:\inetpub\app.ini`, "debug", "false")
 				}}},
 	})
 	check.Register(&check.Type{
-		Name: "config.keep", Category: "Service hardening", OS: both, Penalty: true,
+		Name: "config.keep", Category: "Service hardening", OS: allOS, Penalty: true,
 		Summary: "Generic \"do not change\" check: a key in a config file must keep satisfying the expectation; penalty otherwise.",
 		Params: []check.Param{str("path", "Config file.", true), fmtParam, secParam, str("key", "Setting name.", true),
 			str("expect", "What the value must keep matching.", true), str("value", "Value to set at build time if the file does not already satisfy the expectation.", true),
@@ -120,6 +122,8 @@ func init() {
 		Fixtures: []check.Fixture{{Name: "keep", OS: "linux", Params: P{"path": "/etc/default/ufw", "key": "IPV6", "expect": "yes", "value": "yes"},
 			Break:   func(h host.Host) error { return setFile(h, styleEquals, "/etc/default/ufw", "IPV6", "no") },
 			Restore: func(h host.Host) error { return setFile(h, styleEquals, "/etc/default/ufw", "IPV6", "yes") }},
+			{Name: "keep-bsd", OS: "freebsd", Params: P{"path": "/usr/local/etc/app.conf", "key": "mode", "expect": "prod", "value": "prod"},
+				Break: func(h host.Host) error { return setFile(h, styleEquals, "/usr/local/etc/app.conf", "mode", "dev") }},
 			{Name: "keep-win", OS: "windows", Params: P{"path": `C:\inetpub\app.ini`, "format": "ini", "section": "s", "key": "mode", "expect": "prod", "value": "prod"},
 				Break: func(h host.Host) error { return setFile(h, iniStyle{"s"}, `C:\inetpub\app.ini`, "mode", "dev") }}},
 	})

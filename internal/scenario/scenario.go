@@ -135,6 +135,7 @@ type Scenario struct {
 	Packages      struct {
 		DebCache string `yaml:"deb_cache"`
 		MSICache string `yaml:"msi_cache"`
+		PkgCache string `yaml:"pkg_cache"`
 	} `yaml:"packages"`
 	Engine        Engine     `yaml:"engine"`
 	AutoPenalties *bool      `yaml:"auto_penalties"`
@@ -187,10 +188,14 @@ type Resolved struct {
 	Source   *rng.Source
 }
 
-// OSFamily maps a target OS to "linux" or "windows".
+// OSFamily maps a target OS to "linux", "windows" or "freebsd" (the GOOS of
+// the machine that builds it).
 func OSFamily(target string) string {
 	if strings.HasPrefix(target, "windows") {
 		return "windows"
+	}
+	if target == "freebsd" {
+		return "freebsd"
 	}
 	return "linux"
 }
@@ -268,7 +273,7 @@ func Load(file string, data []byte, seed *int64) (res *Resolved, diags []Diag) {
 		r.Facts.BindAddr = "127.0.0.1"
 	}
 	if r.Facts.Firewall == "" {
-		r.Facts.Firewall = map[string]string{"linux": "ufw", "windows": "windows"}[r.Facts.OS]
+		r.Facts.Firewall = map[string]string{"linux": "ufw", "windows": "windows", "freebsd": "pf"}[r.Facts.OS]
 	}
 	for i := range r.Groups {
 		if r.Groups[i].Mode == "" {

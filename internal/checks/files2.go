@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"path"
 	"strconv"
 	"strings"
 
@@ -19,7 +20,7 @@ func modeParam(name, help string, req bool) check.Param {
 
 func init() {
 	check.Register(&check.Type{
-		Name: "file.required", Category: "Files and permissions", OS: both, Penalty: true,
+		Name: "file.required", Category: "Files and permissions", OS: allOS, Penalty: true,
 		Summary: "A business file (including media under a business directory) must not be deleted; penalty if it disappears.",
 		Params: []check.Param{str("path", "File that must stay. Planted if it does not exist.", true),
 			{Name: "kind", Kind: "enum", Enum: []string{"media", "document", "custom"}, Default: "media", Help: "What to plant if the file is missing."},
@@ -27,13 +28,13 @@ func init() {
 		New: func(p P, f *Facts) check.Module {
 			return &fileRequired{p.Str("path"), p.Str("kind"), p.Str("content"), f}
 		},
-		Fixtures: []check.Fixture{
-			{Name: "media", OS: "linux", Params: P{"path": "/srv/media/hold-music.mp3"}, Break: func(h host.Host) error { return h.Remove("/srv/media/hold-music.mp3") }},
-			{Name: "win", OS: "windows", Params: P{"path": `C:\Shares\Training\intro.mp4`}, Break: func(h host.Host) error { return h.Remove(`C:\Shares\Training\intro.mp4`) }}},
+		Fixtures: alsoBSD(
+			check.Fixture{Name: "media", OS: "linux", Params: P{"path": "/srv/media/hold-music.mp3"}, Break: func(h host.Host) error { return h.Remove("/srv/media/hold-music.mp3") }},
+			check.Fixture{Name: "win", OS: "windows", Params: P{"path": `C:\Shares\Training\intro.mp4`}, Break: func(h host.Host) error { return h.Remove(`C:\Shares\Training\intro.mp4`) }}),
 	})
 	check.Register(&check.Type{
-		Name: "file.permissions", Category: "Files and permissions", OS: linux,
-		Summary: "A sensitive file or directory is too permissive (world-writable /etc/shadow or /etc/passwd, open home or cron directories, readable GRUB config); scored when no extra permission bits remain.",
+		Name: "file.permissions", Category: "Files and permissions", OS: unix,
+		Summary: "A sensitive file or directory is too permissive (world-writable /etc/shadow or /etc/passwd, FreeBSD's /etc/master.passwd, open home or cron directories, readable GRUB config); scored when no extra permission bits remain.",
 		Params: []check.Param{str("path", "File or directory.", true),
 			modeParam("max_mode", "Most permissive acceptable mode in octal, e.g. 640.", true),
 			modeParam("plant_mode", "Mode to plant, e.g. 666.", true)},
@@ -54,20 +55,21 @@ func init() {
 			return &filePerm{p.Str("path"), mx, pl, f}
 		},
 		Fixtures: []check.Fixture{
-			{Name: "shadow", Params: P{"path": "/etc/shadow", "max_mode": "640", "plant_mode": "666"}, Fix: func(h host.Host) error { return h.Chmod("/etc/shadow", 0o640) }},
+			{Name: "shadow", OS: "linux", Params: P{"path": "/etc/shadow", "max_mode": "640", "plant_mode": "666"}, Fix: func(h host.Host) error { return h.Chmod("/etc/shadow", 0o640) }},
+			{Name: "master.passwd", OS: "freebsd", Params: P{"path": "/etc/master.passwd", "max_mode": "600", "plant_mode": "644"}, Fix: func(h host.Host) error { return h.Chmod("/etc/master.passwd", 0o600) }},
 			{Name: "home", Params: P{"path": "~tobias", "max_mode": "750", "plant_mode": "777"}, Fix: func(h host.Host) error { return h.Chmod("/home/tobias", 0o700) }}},
 	})
 	check.Register(&check.Type{
-		Name: "sudoers.rule", Category: "Files and permissions", OS: linux,
+		Name: "sudoers.rule", Category: "Files and permissions", OS: unix,
 		Summary: "sudo is misconfigured: a NOPASSWD rule for a user or group, or `Defaults !authenticate`; scored when the rule is removed.",
 		Params: []check.Param{{Name: "kind", Kind: "enum", Enum: []string{"nopasswd", "noauth"}, Required: true, Help: "NOPASSWD rule or `!authenticate` default."},
-			{Name: "who", Kind: "string", Default: "%sudo", Help: "User or %group the NOPASSWD rule applies to."},
-			{Name: "file", Kind: "string", Default: "90-local-admin", Help: "File name in /etc/sudoers.d."}},
-		New: func(p P, f *Facts) check.Module { return newSudoers(p.Str("kind"), p.Str("who"), p.Str("file")) },
+			{Name: "who", Kind: "string", Default: "%sudo", Help: "User or %group the NOPASSWD rule applies to (FreeBSD: use %wheel)."},
+			{Name: "file", Kind: "string", Default: "90-local-admin", Help: "File name in /etc/sudoers.d (FreeBSD: /usr/local/etc/sudoers.d)."}},
+		New: func(p P, f *Facts) check.Module { return newSudoers(f.OS, p.Str("kind"), p.Str("who"), p.Str("file")) },
 		Fixtures: []check.Fixture{
-			{Name: "nopasswd", Params: P{"kind": "nopasswd", "who": "mina"}, Fix: func(h host.Host) error { return h.Remove("/etc/sudoers.d/90-local-admin") }},
+			{Name: "nopasswd", Params: P{"kind": "nopasswd", "who": "mina"}, Fix: func(h host.Host) error { return h.Remove(sudoersDir(h.OS()) + "/90-local-admin") }},
 			{Name: "noauth", Params: P{"kind": "noauth"}, Fix: func(h host.Host) error {
-				return h.WriteFile("/etc/sudoers.d/90-local-admin", []byte("# cleared\n"), 0o440)
+				return h.WriteFile(sudoersDir(h.OS())+"/90-local-admin", []byte("# cleared\n"), 0o440)
 			}}},
 	})
 }
@@ -145,12 +147,22 @@ func (m *filePerm) Revert(c *Ctx) error {
 	return nil
 }
 
+// sudoersDir is where sudo's main file and its drop-in directory live (the
+// FreeBSD port installs under /usr/local/etc).
+func sudoersDir(os string) string {
+	if os == "freebsd" {
+		return "/usr/local/etc/sudoers.d"
+	}
+	return "/etc/sudoers.d"
+}
+
 func sudoFiles(h host.Host) []string {
-	out := []string{"/etc/sudoers"}
-	names, _ := h.List("/etc/sudoers.d")
+	dir := sudoersDir(h.OS())
+	out := []string{strings.TrimSuffix(dir, ".d")}
+	names, _ := h.List(dir)
 	for _, n := range names {
 		if !strings.Contains(n, ".") && !strings.HasSuffix(n, "~") { // sudo ignores such files too
-			out = append(out, "/etc/sudoers.d/"+n)
+			out = append(out, dir+"/"+n)
 		}
 	}
 	return out
@@ -160,8 +172,8 @@ type sudoers struct {
 	kind, who, file, line string
 }
 
-func newSudoers(kind, who, file string) *sudoers {
-	m := &sudoers{kind: kind, who: who, file: "/etc/sudoers.d/" + file}
+func newSudoers(os, kind, who, file string) *sudoers {
+	m := &sudoers{kind: kind, who: who, file: sudoersDir(os) + "/" + file}
 	if kind == "noauth" {
 		m.line = "Defaults !authenticate"
 	} else {
@@ -172,11 +184,11 @@ func newSudoers(kind, who, file string) *sudoers {
 func (m *sudoers) Describe() Desc {
 	if m.kind == "noauth" {
 		return Desc{Title: "sudo requires a password again (!authenticate removed)",
-			Fix:     "Remove `Defaults !authenticate` from /etc/sudoers and every file in /etc/sudoers.d (use `sudo visudo -f <file>`).",
+			Fix:     "Remove `Defaults !authenticate` from " + strings.TrimSuffix(path.Dir(m.file), ".d") + " and every file in " + path.Dir(m.file) + " (use `sudo visudo -f <file>`).",
 			Changes: []string{"create " + m.file + " containing `" + m.line + "`"}, Dedupe: "sudoers:noauth"}
 	}
 	return Desc{Title: "Removed password-less sudo rule for " + m.who,
-		Fix:     "Remove the `NOPASSWD` rule for " + m.who + " from /etc/sudoers.d (use `sudo visudo -f <file>`).",
+		Fix:     "Remove the `NOPASSWD` rule for " + m.who + " from " + path.Dir(m.file) + " (use `sudo visudo -f <file>`).",
 		Changes: []string{"create " + m.file + " containing `" + m.line + "`"}, Dedupe: "sudoers:nopasswd:" + m.who}
 }
 func (m *sudoers) Inject(c *Ctx) error {
@@ -200,6 +212,6 @@ func (m *sudoers) Check(c *Ctx) (check.State, string) {
 			}
 		}
 	}
-	return check.Pass, "no such rule in /etc/sudoers or /etc/sudoers.d"
+	return check.Pass, "no such rule in " + strings.Join(sudoFiles(c.Host), ", ")
 }
 func (m *sudoers) Revert(c *Ctx) error { return unplantFile(c, "f") }

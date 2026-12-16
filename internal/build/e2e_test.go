@@ -57,6 +57,8 @@ func builtImage(t *testing.T, name string, seed int64) (*scenario.Resolved, *hos
 				h.AddService(sv, host.Auto, true)
 			}
 		}
+	} else if res.Facts.OS == "freebsd" {
+		h = host.NewFakeFreeBSD()
 	} else {
 		h = host.NewFakeLinux(res.Scenario.Target.OS, "22.04")
 	}
@@ -279,5 +281,52 @@ func TestEndToEndWindowsServer(t *testing.T) {
 	clk.advance(time.Minute)
 	if r = e.Tick(); r.Penalties != -5 {
 		t.Fatalf("IIS set to manual: %+v", r.Totals)
+	}
+}
+
+func TestEndToEndFreeBSDEasy(t *testing.T) {
+	res, h, e, clk := builtImage(t, "freebsd15-easy.yaml", 1501)
+	if r := e.Tick(); r.Points != 0 || r.Penalties != 0 || r.Max != res.MaxPoints() {
+		t.Fatalf("clean image: %+v flags=%v", r.Totals, r.Flags)
+	}
+	if !strings.Contains(host.ReadString(h, rcPath), "PROVIDE: bluefire_engine") {
+		t.Fatal("the engine's rc.d script is missing")
+	}
+	if !host.Exists(h, "/home/wren/Desktop/README.html") || !host.Exists(h, "/home/wren/Desktop/ScoreReport.desktop") {
+		t.Fatal("README or score report link missing from the Xfce desktop")
+	}
+	fix := func(path, old, new string) {
+		t.Helper()
+		s := host.ReadString(h, path)
+		if !strings.Contains(s, old) {
+			t.Fatalf("%s does not contain %q:\n%s", path, old, s)
+		}
+		h.WriteFile(path, []byte(strings.Replace(s, old, new, 1)), 0o644)
+	}
+	h.UserDel(res.Vars["intruder"])
+	h.GroupDelMember("wheel", "ferris")
+	h.SetPassword("ottilie", "Bollard!Tide77", "fixsalt")
+	fix("/etc/ssh/sshd_config", "PermitRootLogin yes", "PermitRootLogin no")
+	fix("/etc/sysctl.conf", "security.bsd.see_other_uids=1", "security.bsd.see_other_uids=0")
+	h.PolicySet("sysctl", "security.bsd.see_other_uids", "0")
+	h.ServiceSet("pf", host.Auto, host.Bool(true))
+	fix("/etc/rc.conf", `syslogd_flags="-s"`, `syslogd_flags="-ss"`)
+	fix("/etc/periodic.conf", `security_status_chksetuid_enable="NO"`, `security_status_chksetuid_enable="YES"`)
+	fix("/usr/local/etc/doas.conf", "permit nopass :wheel\n", "")
+	h.PkgRemove("hydra")
+	h.Remove("/home/dagny/Videos/" + res.Vars["clip"])
+	enc := strings.TrimSpace(host.ReadString(h, "/home/wren/Documents/shift-memo.txt"))
+	memo, _ := base64.StdEncoding.DecodeString(enc)
+	q := "/home/wren/Desktop/Forensics Question 1.txt"
+	h.WriteFile(q, []byte(host.ReadString(h, q)+"ANSWER: "+string(memo)+"\n"), 0o644)
+	clk.advance(time.Minute)
+	r := e.Tick()
+	if r.Points != res.MaxPoints() || r.Penalties != 0 || r.Found != r.Scored {
+		t.Fatalf("after fixing everything: %+v\n%s", r.Totals, dump(r))
+	}
+	h.ServiceSet("sshd", "", host.Bool(false))
+	clk.advance(time.Minute)
+	if r := e.Tick(); r.Penalties >= 0 {
+		t.Fatalf("stopping sshd cost nothing: %+v", r.Totals)
 	}
 }

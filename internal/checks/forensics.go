@@ -172,7 +172,7 @@ func answerFile(n int, answer string) func(h host.Host) error {
 func init() {
 	num := check.Param{Name: "number", Kind: "int", Help: "Question number (assigned automatically in file order when omitted)."}
 	check.Register(&check.Type{
-		Name: "forensics.question", Category: "Forensics", OS: both,
+		Name: "forensics.question", Category: "Forensics", OS: allOS,
 		Summary: "A question whose answer you supply (use ${vars} so it follows the seed): the hidden user's UID, the backdoor's port, the group that contains X, the user whose cron runs Y.",
 		Params: []check.Param{num, {Name: "question", Kind: "text", Required: true, Help: "Question text."},
 			{Name: "answers", Kind: "list", Required: true, Help: "Accepted answers. Matching ignores case, extra whitespace and trailing punctuation."}},
@@ -190,7 +190,7 @@ func init() {
 			Fix: answerFile(1, "31337/TCP.")}},
 	})
 	check.Register(&check.Type{
-		Name: "forensics.base64", Category: "Forensics", OS: both,
+		Name: "forensics.base64", Category: "Forensics", OS: allOS,
 		Summary: "Plants a file holding a base64-encoded message and asks what it says.",
 		Params: []check.Param{num, str("secret", "The message to hide (use a ${var} so it follows the seed).", true),
 			{Name: "path", Kind: "string", Default: "~/Documents/handoff-note.txt", Help: "Where to plant the encoded file."}},
@@ -212,7 +212,7 @@ func init() {
 		Fixtures: []check.Fixture{{Name: "decode", Params: P{"number": 2, "secret": "meet at pier nine"}, Fix: answerFile(2, "Meet at Pier  Nine")}},
 	})
 	check.Register(&check.Type{
-		Name: "forensics.sha256", Category: "Forensics", OS: both,
+		Name: "forensics.sha256", Category: "Forensics", OS: allOS,
 		Summary: "Plants a file and asks for its SHA-256 hash.",
 		Params: []check.Param{num, str("path", "Where to plant the file.", true),
 			str("content", "File content (use a ${var} so the hash follows the seed).", true)},

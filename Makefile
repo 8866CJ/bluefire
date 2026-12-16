@@ -4,16 +4,19 @@ FUZZTIME ?= 60s
 FLAGS   := -mod=vendor -trimpath -ldflags "-s -w"
 export CGO_ENABLED := 0
 
-.PHONY: all build linux windows test schema docs fuzz vet clean
+.PHONY: all build linux windows freebsd test schema docs fuzz vet clean
 all: build
 
-build: linux windows
+build: linux windows freebsd
 
 linux:
 	GOOS=linux GOARCH=amd64 $(GO) build $(FLAGS) -o dist/linux/ ./cmd/...
 
 windows:
 	GOOS=windows GOARCH=amd64 $(GO) build $(FLAGS) -o dist/windows/ ./cmd/...
+
+freebsd:
+	GOOS=freebsd GOARCH=amd64 $(GO) build $(FLAGS) -o dist/freebsd/ ./cmd/...
 
 schema:
 	$(GO) run -mod=vendor ./cmd/bluefire schema > schema/scenario.schema.json
@@ -24,6 +27,7 @@ docs: schema
 vet:
 	$(GO) vet -mod=vendor ./...
 	GOOS=windows $(GO) vet -mod=vendor ./...
+	GOOS=freebsd $(GO) vet -mod=vendor ./...
 
 test: vet
 	$(GO) test -mod=vendor ./...

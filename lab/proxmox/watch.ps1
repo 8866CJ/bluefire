@@ -2,7 +2,7 @@
 # automated round is doing right now, the live score, and the latest results.  Ctrl+C to stop.
 #   & .\lab\proxmox\watch.ps1            (PowerShell 7; a wide window, 140+ columns, looks best)
 if ($PSVersionTable.PSVersion.Major -lt 7) { & pwsh.exe -NoProfile -File $PSCommandPath @args; exit }   # started from Windows PowerShell 5.1: run in 7
-. (Join-Path $PSScriptRoot 'pve.ps1')
+. (Join-Path $PSScriptRoot 'pvel.ps1')   # pve.ps1 + the Linux side (pool colby-linux): one dashboard for either pool
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
@@ -38,6 +38,33 @@ $rep = try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/repor
    score = if ($rep) { @{ p = $rep.points; pen = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored; el = $rep.elapsed; lim = $rep.time_limit; wait = [bool]$rep.waiting; seq = $rep.seq } } } | ConvertTo-Json -Compress -Depth 4
 '@
 
+# The same fields from a Linux guest (bash + python3, both on every Ubuntu/Mint/Debian desktop): build log, round step
+# (/run/bf-loop), cp-linux-hardening's log, live score.
+$GuestProbeL = @'
+python3 - <<'PY'
+import glob, json, os, re, urllib.request
+def lines(p):
+    try: return [l.rstrip('\n') for l in open(p, errors='replace')]
+    except OSError: return []
+build = [l for l in lines('/var/log/bf-build.log') if l.strip()]
+L = '/run/bf-loop'
+step = next((t for t in ('run', 'audit', 'forensics') if os.path.exists(f'{L}/{t}.out') and not os.path.exists(f'{L}/{t}.done')), '')
+logs = sorted(glob.glob('/root/cp-log-*.txt'), key=os.path.getmtime)
+cp = [l for l in lines(logs[-1])] if logs else []
+st = [l for l in cp if re.match(r'^\d\d:\d\d:\d\d \[', l)]
+try: rep = json.load(urllib.request.urlopen('http://127.0.0.1:8640/api/report', timeout=4))
+except Exception: rep = None
+print(json.dumps({
+  'launch': os.path.exists('/etc/systemd/system/bf-launch.service'), 'bluefire': os.path.isdir('/opt/bluefire'),
+  'checks': len([l for l in build if re.match(r'^== \S+ \([^)]+\)$', l) and not re.match(r'^== (accounts|README|scoring engine|cleanup)', l)]),
+  'stage': next((l for l in reversed(build) if re.match(r'^== (accounts|README|scoring engine|cleanup)', l)), ''),
+  'failed': next((l for l in reversed(build) if 'BF-FAILED' in l), ''), 'tail': build[-3:], 'step': step,
+  'cpFixed': sum('[CHANGED]' in l for l in st), 'cpWarn': sum(('[REPORT' in l or '[ERROR]' in l) for l in st), 'cpLast': st[-2:],
+  'score': {'p': rep['points'], 'pen': rep['penalties'], 'max': rep['max'], 'found': rep['found'], 'scored': rep['scored'], 'el': rep['elapsed'],
+            'lim': rep.get('time_limit'), 'wait': bool(rep.get('waiting')), 'seq': rep.get('seq')} if rep else None}))
+PY
+'@
+
 $Wait = 5   # seconds between refreshes, after the work of a refresh
 function Get-Header([string]$State) { "  Bluefire on Proxmox  {0}  ·  updated in {1:N1}s  ·  {2}  ·  VM details refresh in the background  ·  Ctrl+C to stop" -f $now.ToString('HH:mm:ss'), $took, $State }
 # Flicker-free output: every frame is one string of ANSI-coloured lines written over the old one from the top
@@ -48,7 +75,8 @@ function Get-Width { try { [Math]::Max(40, [Console]::WindowWidth - 1) } catch {
 function Format-Line([string]$T, [string]$C) { $w = Get-Width; if ($T.Length -gt $w) { $T = $T.Substring(0, $w) }; "`e[$($Ansi[$C])m$T`e[0m`e[K" }
 function Set-Header([string]$T) { [Console]::Write("`e[s`e[H" + (Format-Line $T 'Cyan') + "`e[u") }   # only the top line
 $took = 0; $prev = @{}; $seen = @{}; $guest = @{}; $guestAt = @{}; $jobs = @{}; $tick = 0
-$PveScript = Join-Path $PSScriptRoot 'pve.ps1'
+$PveScript = Join-Path $PSScriptRoot 'pvel.ps1'
+function Test-LinuxVm($R, $V) { [bool]$V.linux -or $R.name -match '^(bfl-|tplL-)' }
 [Console]::Write("`e[2J")   # clear once at start
 try {
 while ($true) {
@@ -83,7 +111,10 @@ while ($true) {
         $o = Receive-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force; $jobs.Remove($id)
         if ($o) { try { $guest[$id] = "$o" | ConvertFrom-Json; $guestAt[$id] = $now } catch { } }
       }
-      if (-not $jobs.ContainsKey($id)) { $jobs[$id] = Start-ThreadJob { . $using:PveScript; Invoke-PveGuest $using:id $using:GuestProbe 25 } }
+      if (-not $jobs.ContainsKey($id)) {
+        $jobs[$id] = if (Test-LinuxVm $r $vms[$id]) { Start-ThreadJob { . $using:PveScript; Invoke-PveGuestSh $using:id $using:GuestProbeL 25 } }
+                     else { Start-ThreadJob { . $using:PveScript; Invoke-PveGuest $using:id $using:GuestProbe 25 } }
+      }
     }
 
     $blocks = [Collections.Generic.List[object]]::new(); $tpls = @(); $outer = $lines
@@ -94,8 +125,10 @@ while ($true) {
       $dr = Rate ($r.diskread + $r.diskwrite) $p.Disk $secs; $nr = Rate ($r.netin + $r.netout) $p.Net $secs
       $prev[$id] = @{ At = $now; Disk = $r.diskread + $r.diskwrite; Net = $r.netin + $r.netout }
       $v = $vms[$id]
-      if (-not $v -and -not $r.template -and $r.name -match '^bf-(.+)-s(\d+)$') {   # made by another machine's pipeline: no state file here
-        $key = $matches[1]; $sc = Get-ChildItem "$RepoDir\scenarios" -Filter "win*-$key-*.yaml" -ErrorAction SilentlyContinue | Sort-Object { $_.Name -notmatch '-hard' } | Select-Object -First 1   # Proxmox runs the Windows ones
+      if (-not $v -and -not $r.template -and $r.name -match '^bfl?-(.+)-s(\d+)$') {   # made by another machine's pipeline: no state file here
+        $key = $matches[1]
+        $sc = if ($r.name -like 'bfl-*') { Get-ChildItem (Join-Path $RepoDir 'scenarios') -Filter "$key-*.yaml" -ErrorAction SilentlyContinue | Select-Object -First 1 }   # Linux: the OS is in the name
+              else { Get-ChildItem (Join-Path $RepoDir 'scenarios') -Filter "win*-$key-*.yaml" -ErrorAction SilentlyContinue | Sort-Object { $_.Name -notmatch '-hard' } | Select-Object -First 1 }
         $g0 = $guest[$id]
         $st = if (-not $g0) { 'checking…' } elseif ($g0.launch -and -not $g0.bluefire) { 'building' } elseif ($g0.step -or ($g0.score -and -not $g0.score.wait)) { 'playing' } else { 'built' }   # round clock running = playing
         $v = @{ name = $r.name; scenario = $(if ($sc) { $sc.BaseName } else { '' }); status = $st; created = $now.AddSeconds(-$r.uptime).ToString('o'); other = $true }
@@ -116,7 +149,7 @@ while ($true) {
       $vc = $r.cpu * 100
       Add ("      cpu {0} {1,3:N0}%   ram {2,4:N1} GB   disk {3,5:N1} MB/s   net {4,5:N1} MB/s   up {5}" -f (Bar $vc 12), $vc, ($r.mem / 1GB), $dr, $nr, (Span ([TimeSpan]::FromSeconds($r.uptime)))) 'DarkGray'
       if (-not $v) { continue }
-      $g = $guest[$id]
+      $g = $guest[$id]; $lin = Test-LinuxVm $r $v
       $age = if ($guestAt[$id]) { ' ({0:N0}s ago)' -f ($now - $guestAt[$id]).TotalSeconds } else { '' }
       if (-not $g) { Add "      … waiting for the guest agent (booting or rebooting)" 'DarkGray'; continue }
 
@@ -127,7 +160,7 @@ while ($true) {
           elseif ($g.stage -match 'README') { 92, 'writing the README' }
           elseif ($g.checks) { (35 + [int](55 * $g.checks / [Math]::Max($total, $g.checks))), ('check {0}/{1}' -f $g.checks, $total) }
           elseif ($g.stage -match 'accounts') { 33, 'creating accounts' }
-          elseif (@($g.tail).Count) { [int][Math]::Min(30, 2 * $el.TotalMinutes), 'rename / IIS / starting the build' }
+          elseif (@($g.tail).Count) { [int][Math]::Min(30, 2 * $el.TotalMinutes), $(if ($lin) { 'rename / starting the build' } else { 'rename / IIS / starting the build' }) }
           else { [int][Math]::Min(25, 2 * $el.TotalMinutes), 'booting, waiting for bf-launch' }
         $left = if ($pct -ge 35 -and $pct -lt 100) { [TimeSpan]::FromMinutes($el.TotalMinutes / $pct * (100 - $pct)) } else { [TimeSpan]::FromMinutes([Math]::Max(1, 25 - $el.TotalMinutes)) }
         Add ("      build  {0} {1,3}%  {2,-34} {3} elapsed   ~{4} left (done ~{5:HH:mm}){6}" -f (Bar $pct 30), $pct, $what, (Span $el), (Span $left), ($now + $left), $age) $(if ($g.failed) { 'Red' } else { 'Cyan' })
@@ -135,10 +168,12 @@ while ($true) {
         continue
       }
       if ($v.phase -and -not $g.step) { Add ("      host   ▶ {0}  ({1} so far)" -f $v.phase, (Span ($now - [datetime]$v.phaseAt))) 'Magenta' }
-      if ($g.step -eq 'forensics') { Add "      round  ▶ paste 1: downloading the scripts + Forensics-Report (as student)$age" 'Magenta' }
+      if ($g.step -eq 'forensics') { Add "      round  ▶ paste 1: downloading the scripts + $(if ($lin) { 'forensics report' } else { 'Forensics-Report' }) (as student)$age" 'Magenta' }
+      elseif ($g.step -eq 'audit') { Add "      round  ▶ paste 1: run-all.sh --audit (as student)$age" 'Magenta' }
       elseif ($g.step -eq 'run') {
-        Add ("      round  ▶ paste 2: CP-Run.ps1 -ForensicsDone   {0} fixed  {1} warnings{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta'
-        foreach ($l in @($g.cpLast)) { Add ('          ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ("$l" -match '^\[!\]') { 'DarkYellow' } else { 'DarkGray' }) }
+        if ($lin) { Add ("      round  ▶ paste 2: run-all.sh --apply   {0} changed  {1} reports/errors{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta' }
+        else { Add ("      round  ▶ paste 2: CP-Run.ps1 -ForensicsDone   {0} fixed  {1} warnings{2}" -f $g.cpFixed, $g.cpWarn, $age) 'Magenta' }
+        foreach ($l in @($g.cpLast)) { Add ('          ' + "$l".Substring(0, [Math]::Min(120, "$l".Length))) $(if ("$l" -match '^\[!\]|\[REPORT|\[ERROR\]') { 'DarkYellow' } else { 'DarkGray' }) }
       }
       if ($g.score) {
         $s = $g.score; $sc = $s.p + $s.pen; $pct = if ($s.max) { 100 * $sc / $s.max } else { 0 }

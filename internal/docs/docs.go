@@ -61,7 +61,7 @@ func servicePretty(s string) string {
 	return s
 }
 
-var osPretty = map[string]string{"ubuntu": "Ubuntu", "mint": "Linux Mint", "debian": "Debian", "windows": "Windows", "windows-server": "Windows Server"}
+var osPretty = map[string]string{"ubuntu": "Ubuntu", "mint": "Linux Mint", "debian": "Debian", "windows": "Windows", "windows-server": "Windows Server", "freebsd": "FreeBSD"}
 
 // Model is the README content before rendering.
 type Model struct {
@@ -163,7 +163,7 @@ func Readme(r *scenario.Resolved) *Model {
 	}
 
 	fw := map[string]string{"ufw": "UFW (Uncomplicated Firewall)", "nftables": "nftables", "firewalld": "firewalld", "iptables": "iptables",
-		"windows": "Windows Defender Firewall", "none": ""}[r.Facts.Firewall]
+		"windows": "Windows Defender Firewall", "pf": "pf (the OpenBSD packet filter)", "ipfw": "ipfw", "none": ""}[r.Facts.Firewall]
 	if fw != "" {
 		m.Notes = append(m.Notes, "Company policy is to use "+fw+" as the host firewall on this machine. Do not replace it with a different firewall.")
 	}

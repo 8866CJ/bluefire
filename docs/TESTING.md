@@ -53,6 +53,7 @@ See `test/out/final/*.log` for the raw logs of the last full run.
 | Windows registry checks | Wine | 11 passed, 0 failed | not applicable |
 | Windows Server 2022 | GitHub Actions runner (real Windows) | 45 passed, 0 failed, 2 skipped | `windows11-easy`: service running, 0 → 75/75 → 70 after demoting an administrator; 70 after a service restart |
 | Windows 10/11, Server 2019 | not run | not run | not run (fake-host tests only) |
+| FreeBSD 15 | not run | not run | not run: fake-host lifecycle of every FreeBSD fixture and `freebsd15-easy` end to end on the fake (0 → full marks → penalty) only |
 
 The two skipped fixtures are `package.outdated` and `browser.not_snap`.
 Scoreboard and coverage (`test/docker/m5.sh`, Ubuntu 22.04): image reports as
@@ -94,6 +95,12 @@ Notes:
   first needs an old package version in a local cache, the second a base image
   that ships the Firefox snap.
 * **ARM.** x86-64 only (the inert preload library is an x86-64 object).
+
+* **FreeBSD.** `host.FreeBSD` (pw, sysrc/service, pkg, sysctl, kldstat, chflags), the
+  engine's rc.d script, its clock and `lab/proxmox/freebsd/run-freebsd.sh` have only been
+  compiled and vetted (`GOOS=freebsd`); none of it has run on a real FreeBSD machine yet.
+  Run `bluefire selftest` in a FreeBSD 15 VM before trusting a FreeBSD image. Desktop
+  notifications are not implemented on FreeBSD (the engine stays silent).
 
 ## Known limits found in review (not fixed)
 

@@ -31,7 +31,7 @@ var static embed.FS
 // keyOrder gives exported YAML a stable, readable key order.
 var keyOrder = []string{"bluefire", "id", "name", "target", "os", "versions", "difficulty", "seed", "story", "company", "text",
 	"you", "users", "admins", "standard", "password", "services", "critical", "software", "required", "authorized_tools",
-	"firewall", "routes_traffic", "business_dirs", "bind_addr", "packages", "deb_cache", "msi_cache", "auto_penalties", "penalty_points",
+	"firewall", "routes_traffic", "business_dirs", "bind_addr", "packages", "deb_cache", "msi_cache", "pkg_cache", "auto_penalties", "penalty_points",
 	"engine", "interval", "time_limit", "notifications", "sounds", "report_port", "stop_penalty", "scoreboard", "url", "round_key",
 	"vars", "groups", "title", "mode", "checks", "pools", "pick", "from", "type", "points", "group", "requires", "after", "early_penalty", "params", "hint"}
 

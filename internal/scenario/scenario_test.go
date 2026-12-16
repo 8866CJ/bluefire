@@ -39,7 +39,7 @@ func TestValidationErrors(t *testing.T) {
 	cases := []struct{ name, extra, want string }{
 		{"unknown key", "colour: blue\n", "s.yaml:11:1: error: /colour: unknown key"},
 		{"wrong type", "routes_traffic: maybe\n", "s.yaml:11:17: error: /routes_traffic: expected boolean, got string"},
-		{"bad enum", "firewall: pf\n", `/firewall: "pf" is not one of`},
+		{"bad enum", "firewall: shorewall\n", `/firewall: "shorewall" is not one of`},
 		{"missing param", "checks:\n  - {id: a, type: user.unauthorized, points: 3}\n", `s.yaml:12:5: error: /checks/0/params: missing required key "user"`},
 		{"unknown param", "checks:\n  - {id: a, type: user.unauthorized, points: 3, params: {user: x, uzer: y}}\n", `/checks/0/params/uzer: unknown key (did you mean "user"?)`},
 		{"unknown type", "checks:\n  - {id: a, type: user.unauthorised, points: 3}\n", `did you mean "user.unauthorized"?`},

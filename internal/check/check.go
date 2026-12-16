@@ -68,7 +68,7 @@ type Account struct {
 
 // Facts are the scenario-level statements modules may consult.
 type Facts struct {
-	OS               string    `json:"os"` // linux | windows
+	OS               string    `json:"os"` // linux | windows | freebsd
 	Distro           string    `json:"distro"`
 	You              string    `json:"you"`
 	Admins           []Account `json:"admins"`
@@ -207,7 +207,7 @@ type Type struct {
 	Name     string
 	Category string
 	Summary  string
-	OS       []string // "linux", "windows"
+	OS       []string // "linux", "windows", "freebsd"
 	Penalty  bool     // true: a "don't break it" check (negative points)
 	Params   []Param
 	// Validate reports contradictions between the parameters and the scenario facts.
@@ -328,8 +328,11 @@ func (t *Type) Schema() map[string]any {
 func DefaultFacts(os string) *Facts {
 	f := &Facts{OS: os, You: "kestrel", Admins: []Account{{Name: "orla", Password: "Tide#Lantern42"}},
 		Users: []string{"tobias", "mina"}, Firewall: "ufw", BindAddr: "127.0.0.1"}
-	if os == "windows" {
+	switch os {
+	case "windows":
 		f.Firewall = "windows"
+	case "freebsd":
+		f.Firewall = "pf"
 	}
 	return f
 }

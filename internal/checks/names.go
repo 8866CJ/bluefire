@@ -39,6 +39,37 @@ var linuxServices = map[string]svcDef{
 	"cron":       {[]string{"cron"}, "cron"},
 }
 
+// freebsdServices: rc.d script names; base-system daemons have no package.
+var freebsdServices = map[string]svcDef{
+	"ssh":        {[]string{"sshd"}, ""},
+	"apache2":    {[]string{"apache24"}, "apache24"},
+	"nginx":      {[]string{"nginx"}, "nginx"},
+	"vsftpd":     {[]string{"vsftpd"}, "vsftpd"},
+	"proftpd":    {[]string{"proftpd"}, "proftpd"},
+	"pure-ftpd":  {[]string{"pure-ftpd"}, "pure-ftpd"},
+	"samba":      {[]string{"samba_server"}, "samba419"},
+	"mysql":      {[]string{"mysql-server"}, "mysql80-server"},
+	"mariadb":    {[]string{"mysql-server"}, "mariadb106-server"},
+	"postgresql": {[]string{"postgresql"}, "postgresql16-server"},
+	"inetd":      {[]string{"inetd"}, ""},
+	"nfs":        {[]string{"nfsd"}, ""},
+	"snmp":       {[]string{"snmpd", "bsnmpd"}, "net-snmp"},
+	"cups":       {[]string{"cupsd"}, "cups"},
+	"avahi":      {[]string{"avahi-daemon"}, "avahi-app"},
+	"bind9":      {[]string{"named"}, "bind918"},
+	"postfix":    {[]string{"postfix"}, "postfix"},
+	"sendmail":   {[]string{"sendmail"}, ""},
+	"dovecot":    {[]string{"dovecot"}, "dovecot"},
+	"rpcbind":    {[]string{"rpcbind"}, ""},
+	"squid":      {[]string{"squid"}, "squid"},
+	"cron":       {[]string{"cron"}, ""},
+	"ntpd":       {[]string{"ntpd"}, ""},
+	"pf":         {[]string{"pf"}, ""},
+	"syslogd":    {[]string{"syslogd"}, ""},
+	"lightdm":    {[]string{"lightdm"}, "lightdm"},
+	"vnc":        {[]string{"vncserver"}, "tightvnc"},
+}
+
 var windowsServices = map[string]svcDef{
 	"rdp":             {[]string{"TermService"}, ""},
 	"iis":             {[]string{"W3SVC"}, ""},
@@ -82,6 +113,9 @@ func canonSvc(name string) string {
 func lookupSvc(os, name, pkgOverride string) svcDef {
 	n := canonSvc(name)
 	table := linuxServices
+	if os == "freebsd" {
+		table = freebsdServices
+	}
 	if os == "windows" {
 		table = windowsServices
 		if n == "ftp" || n == "smb" || n == "dns" {
@@ -93,7 +127,7 @@ func lookupSvc(os, name, pkgOverride string) svcDef {
 	d, ok := table[n]
 	if !ok {
 		d = svcDef{units: []string{strings.TrimSpace(name)}}
-		if os == "linux" {
+		if os != "windows" {
 			d.pkg = strings.TrimSpace(name)
 		}
 	}
@@ -116,6 +150,12 @@ func findSvc(h host.Host, d svcDef) (string, host.Service) {
 // pkgName maps a friendly package name to the distro's package.
 func pkgName(distro, name string) string {
 	n := strings.ToLower(strings.TrimSpace(name))
+	if distro == "freebsd" { // ports keep upstream names
+		if n == "john the ripper" {
+			return "john"
+		}
+		return n
+	}
 	switch n {
 	case "firefox":
 		if distro == "debian" {

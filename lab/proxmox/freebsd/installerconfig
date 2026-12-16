@@ -1,0 +1,76 @@
+# bsdinstall scripted install (bsdinstall(8) SCRIPTING): UFS on the first disk, the base system from the offline pkgbase set.
+# The post-install part runs chrooted in the new system. Desktop packages come on the first boot (bf_firstboot).
+PARTITIONS="da0"
+# No DISTRIBUTIONS: FreeBSD 15 media carry pkgbase packages (/usr/freebsd-packages/offline), not base.txz sets.
+export nonInteractive="YES"
+# What the interactive installer does for an offline install (usr.sbin/bsdinstall/scripts/auto): use the disc's repo.
+export BSDINSTALL_PKG_REPOS_DIR=/usr/freebsd-packages/repos/
+
+#!/bin/sh
+set -x
+sysrc hostname="{{HOST}}"
+sysrc ifconfig_DEFAULT="SYNCDHCP"
+sysrc sshd_enable="YES" dbus_enable="YES" lightdm_enable="YES" qemu_guest_agent_enable="YES"
+sysrc qemu_guest_agent_flags="-d -l /var/log/qemu-ga.log"
+sysrc bf_firstboot_enable="YES" bf_launch_enable="YES"
+cat >>/boot/loader.conf <<'L'
+autoboot_delay="2"
+virtio_console_load="YES"
+L
+# student: wheel (sudo), video (X), operator (shutdown); password = the shared practice password (hash).
+pw groupadd autologin
+pw useradd student -m -c "student" -G wheel,video,operator,autologin -s /bin/sh
+echo '{{HASH}}' | pw usermod student -H 0
+pw lock root
+mkdir -p /home/student/Desktop && chown student:student /home/student/Desktop
+mkdir -p /usr/local/etc/rc.d /usr/local/libexec
+cat >/usr/local/libexec/bf-firstboot.sh <<'F'
+#!/bin/sh
+# First boot: desktop, guest agent, sudo, autologin; then power off for Complete-PveLinuxTemplate.
+set -x
+export ASSUME_ALWAYS_YES=yes
+n=0; until host -W 3 pkg.freebsd.org >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 5; done
+pkg bootstrap -f && pkg update -f &&
+pkg install -y bash sudo qemu-guest-agent xorg xf86-video-scfb xfce xfce4-goodies lightdm lightdm-gtk-greeter firefox dbus python3 || { echo BF-FIRSTBOOT-FAILED pkg; exit 0; }
+echo '%wheel ALL=(ALL:ALL) ALL' >/usr/local/etc/sudoers.d/wheel && chmod 440 /usr/local/etc/sudoers.d/wheel
+C=/usr/local/etc/lightdm/lightdm.conf
+printf '\n[Seat:*]\nautologin-user=student\nautologin-session=xfce\nuser-session=xfce\n' >>"$C"
+service qemu-guest-agent start
+sysrc bf_firstboot_enable="NO"
+echo BF-FIRSTBOOT-DONE
+shutdown -p +1
+F
+chmod 755 /usr/local/libexec/bf-firstboot.sh
+cat >/usr/local/etc/rc.d/bf_firstboot <<'R'
+#!/bin/sh
+# PROVIDE: bf_firstboot
+# REQUIRE: NETWORKING DAEMON ldconfig
+# BEFORE: LOGIN
+. /etc/rc.subr
+name=bf_firstboot
+rcvar=bf_firstboot_enable
+start_cmd="/usr/local/libexec/bf-firstboot.sh >>/var/log/bf-firstboot.log 2>&1"
+stop_cmd=":"
+load_rc_config $name
+run_rc_command "$1"
+R
+cat >/usr/local/etc/rc.d/bf_launch <<'R'
+#!/bin/sh
+# PROVIDE: bf_launch
+# REQUIRE: NETWORKING DAEMON
+# Practice-VM build launcher: runs run.sh from the Bluefire tools CD (label BFTOOLS) when one is attached.
+. /etc/rc.subr
+name=bf_launch
+rcvar=bf_launch_enable
+start_cmd="bf_launch_start"
+stop_cmd=":"
+bf_launch_start() {
+  [ -e /dev/iso9660/BFTOOLS ] || return 0
+  mkdir -p /var/run/bftools && mount_cd9660 /dev/iso9660/BFTOOLS /var/run/bftools || return 0
+  [ -x /usr/local/bin/bash ] && [ -f /var/run/bftools/run-freebsd.sh ] || return 0
+  daemon -f -o /var/log/bf-build.log /usr/local/bin/bash /var/run/bftools/run-freebsd.sh
+}
+load_rc_config $name
+run_rc_command "$1"
+R
+chmod 755 /usr/local/etc/rc.d/bf_firstboot /usr/local/etc/rc.d/bf_launch

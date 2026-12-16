@@ -10,7 +10,7 @@ import (
 
 func init() {
 	check.Register(&check.Type{
-		Name: "file.prohibited", Category: "Files and permissions", OS: both,
+		Name: "file.prohibited", Category: "Files and permissions", OS: allOS,
 		Summary: "A file that should not be on the machine (media in a home directory, a plaintext password list, a PII dump); scored when it is removed.",
 		Params: []check.Param{
 			str("path", "Where to plant it. `~/x` is the (you) user's home, `~name/x` another user's.", true),
@@ -28,14 +28,14 @@ func init() {
 		New: func(p P, f *Facts) check.Module {
 			return &fileProhibited{path: p.Str("path"), kind: p.Str("kind"), content: p.Str("content"), f: f}
 		},
-		Fixtures: []check.Fixture{
-			{Name: "mp3", OS: "linux", Params: P{"path": "~tobias/Music/summer-mix.mp3"},
+		Fixtures: alsoBSD(
+			check.Fixture{Name: "mp3", OS: "linux", Params: P{"path": "~tobias/Music/summer-mix.mp3"},
 				Fix: func(h host.Host) error { return h.Remove("/home/tobias/Music/summer-mix.mp3") }},
-			{Name: "passwords", OS: "linux", Params: P{"path": "~/Documents/passwords.txt", "kind": "passwords"},
+			check.Fixture{Name: "passwords", OS: "linux", Params: P{"path": "~/Documents/passwords.txt", "kind": "passwords"},
 				Fix: func(h host.Host) error { return h.Remove("/home/kestrel/Documents/passwords.txt") }},
-			{Name: "win-mp3", OS: "windows", Params: P{"path": "~tobias/Music/summer-mix.mp3"},
+			check.Fixture{Name: "win-mp3", OS: "windows", Params: P{"path": "~tobias/Music/summer-mix.mp3"},
 				Fix: func(h host.Host) error { return h.Remove(`C:\Users\tobias\Music\summer-mix.mp3`) }},
-		},
+		),
 	})
 }
 

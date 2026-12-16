@@ -106,10 +106,16 @@ func (v *semantic) facts() {
 		if fam == "windows" && sc.Firewall != "windows" && sc.Firewall != "none" {
 			v.err(l, c, "/firewall", "firewall %q is not available on a Windows target", sc.Firewall)
 		}
-		if fam == "linux" && sc.Firewall == "windows" {
-			v.err(l, c, "/firewall", "firewall \"windows\" is not available on a Linux target")
+		if fam == "freebsd" && sc.Firewall != "pf" && sc.Firewall != "ipfw" && sc.Firewall != "none" {
+			v.err(l, c, "/firewall", "firewall %q is not available on a FreeBSD target (pf, ipfw or none)", sc.Firewall)
 		}
-		if fam == "linux" && sc.Firewall != "ufw" && sc.Firewall != "none" {
+		if fam == "freebsd" && sc.Firewall == "ipfw" {
+			v.warn(l, c, "/firewall", "the README will name ipfw as the firewall; Bluefire only has scored checks for pf, so no firewall checks can be used in this scenario")
+		}
+		if fam == "linux" && (sc.Firewall == "windows" || sc.Firewall == "pf" || sc.Firewall == "ipfw") {
+			v.err(l, c, "/firewall", "firewall %q is not available on a Linux target", sc.Firewall)
+		}
+		if fam == "linux" && sc.Firewall != "ufw" && sc.Firewall != "none" && sc.Firewall != "pf" && sc.Firewall != "ipfw" {
 			v.warn(l, c, "/firewall", "the README will name %s as the firewall; Bluefire only has scored checks for UFW, so no firewall checks can be used in this scenario", sc.Firewall)
 		}
 	}
@@ -125,13 +131,12 @@ func (v *semantic) facts() {
 			v.err(l, c, "/domain", "a domain controller needs ad and dns in services.critical")
 		}
 	}
-	if sc.Packages.DebCache != "" && fam == "windows" {
-		l, c := v.at("packages", "deb_cache")
-		v.err(l, c, "/packages/deb_cache", "deb_cache does not apply to a Windows target (use msi_cache)")
-	}
-	if sc.Packages.MSICache != "" && fam == "linux" {
-		l, c := v.at("packages", "msi_cache")
-		v.err(l, c, "/packages/msi_cache", "msi_cache does not apply to a Linux target (use deb_cache)")
+	cacheFor := map[string]string{"linux": "deb_cache", "windows": "msi_cache", "freebsd": "pkg_cache"}
+	for key, val := range map[string]string{"deb_cache": sc.Packages.DebCache, "msi_cache": sc.Packages.MSICache, "pkg_cache": sc.Packages.PkgCache} {
+		if val != "" && cacheFor[fam] != key {
+			l, c := v.at("packages", key)
+			v.err(l, c, "/packages/"+key, "%s does not apply to a %s target (use %s)", key, osWord[fam], cacheFor[fam])
+		}
 	}
 	gseen := map[string]bool{}
 	for i, g := range sc.Groups {
@@ -142,6 +147,8 @@ func (v *semantic) facts() {
 		gseen[g.ID] = true
 	}
 }
+
+var osWord = map[string]string{"linux": "Linux", "windows": "Windows", "freebsd": "FreeBSD"}
 
 func (v *semantic) collect() []entry {
 	var all []entry

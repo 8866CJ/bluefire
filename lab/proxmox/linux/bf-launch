@@ -1,0 +1,8 @@
+#!/bin/sh
+# If a CD labelled BFTOOLS with bftools.txt is attached, run its run.sh (as root). Otherwise do nothing.
+for d in $(blkid -t LABEL=BFTOOLS -o device 2>/dev/null); do
+  mkdir -p /run/bftools
+  mountpoint -q /run/bftools || mount -o ro "$d" /run/bftools || continue
+  [ -f /run/bftools/bftools.txt ] && exec /bin/bash /run/bftools/run.sh
+done
+exit 0

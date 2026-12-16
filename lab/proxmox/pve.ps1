@@ -56,9 +56,11 @@ function Get-PveInfo {
   foreach ($n in Invoke-Pve GET '/nodes') {
     "node $($n.node) [$($n.status)]  cpu $($n.maxcpu)  ram $([int]($n.mem / 1GB))/$([int]($n.maxmem / 1GB)) GB used"
     if ($n.status -ne 'online') { continue }
-    Invoke-Pve GET "/nodes/$($n.node)/storage" | ForEach-Object { "  storage $($_.storage) ($($_.type)) content=$($_.content) free $([int]($_.avail / 1GB)) GB$(if ($_.shared) { ' shared' })" }
-    Invoke-Pve GET "/nodes/$($n.node)/network?type=any_bridge" | ForEach-Object { "  bridge $($_.iface) $($_.cidr)" }
-    Invoke-Pve GET "/nodes/$($n.node)/storage" | Where-Object content -match 'iso' | ForEach-Object { Invoke-Pve GET "/nodes/$($n.node)/storage/$($_.storage)/content?content=iso" } | ForEach-Object { "  iso $($_.volid)" }
+    try {   # a node the token sees but cannot use (e.g. storage 'not available on node') is skipped, not fatal
+      Invoke-Pve GET "/nodes/$($n.node)/storage" | ForEach-Object { "  storage $($_.storage) ($($_.type)) content=$($_.content) free $([int]($_.avail / 1GB)) GB$(if ($_.shared) { ' shared' })" }
+      Invoke-Pve GET "/nodes/$($n.node)/network?type=any_bridge" | ForEach-Object { "  bridge $($_.iface) $($_.cidr)" }
+      Invoke-Pve GET "/nodes/$($n.node)/storage" | Where-Object { $_.content -match 'iso' -and $_.active } | ForEach-Object { Invoke-Pve GET "/nodes/$($n.node)/storage/$($_.storage)/content?content=iso" } | ForEach-Object { "  iso $($_.volid)" }
+    } catch { "  (not usable with this token: $(("$_" -split "`n")[0]))" }
   }
   "cluster: $((Invoke-Pve GET '/cluster/resources?type=vm' | Measure-Object).Count) VMs; PVE $((Invoke-Pve GET '/version').version)"
 }
