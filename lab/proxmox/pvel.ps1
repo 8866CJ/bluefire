@@ -374,21 +374,22 @@ function Remove-PveLinuxVolumes([string[]]$Volumes) {
 function Start-PveLinuxStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   # Run $Script as the student in a detached systemd unit (bf-loop-<tag>), with `sudo -A` answered by a one-time askpass
   # helper (the student's own password, as a competitor would type it). Output in /run/bf-loop/<tag>.out, then .done.
-  $d = '/run/bf-loop'; $pw = Get-PveStudentPassword
-  Invoke-PveGuestSh $Id "install -d -m 0700 -o $TplUser -g $TplUser $d; rm -f $d/$Tag.*" 60 | Out-Null
-  Write-PveGuestFile $Id "$d/$Tag.ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
+  # The askpass helper must be executable, and Debian mounts /run noexec: it goes in the student's ~/.cache instead.
+  $d = '/run/bf-loop'; $pw = Get-PveStudentPassword; $ask = "/home/$TplUser/.cache/bf-$Tag.ask"
+  Invoke-PveGuestSh $Id "install -d -m 0700 -o $TplUser -g $TplUser $d /home/$TplUser/.cache; rm -f $d/$Tag.* $ask" 60 | Out-Null
+  Write-PveGuestFile $Id "$ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
   Write-PveGuestFile $Id "$d/$Tag.sh" @"
 #!/bin/bash
 rm -f "`$0"
-export SUDO_ASKPASS=$d/$Tag.ask HOME=/home/$TplUser USER=$TplUser LOGNAME=$TplUser
+export SUDO_ASKPASS=$ask HOME=/home/$TplUser USER=$TplUser LOGNAME=$TplUser
 cd ~
 {
 $Script
 } >$d/$Tag.out 2>&1
-rm -f $d/$Tag.ask
+rm -f $ask
 echo done >$d/$Tag.done
 "@
-  Invoke-PveGuestSh $Id "chown ${TplUser}: $d/$Tag.sh $d/$Tag.ask; chmod 0700 $d/$Tag.sh $d/$Tag.ask; systemctl reset-failed bf-loop-$Tag 2>/dev/null; systemd-run --quiet --unit bf-loop-$Tag --uid=$TplUser --gid=$TplUser /bin/bash $d/$Tag.sh" 60 | Out-Null
+  Invoke-PveGuestSh $Id "chown ${TplUser}: $d/$Tag.sh $ask; chmod 0700 $d/$Tag.sh $ask; systemctl reset-failed bf-loop-$Tag 2>/dev/null; systemd-run --quiet --unit bf-loop-$Tag --uid=$TplUser --gid=$TplUser /bin/bash $d/$Tag.sh" 60 | Out-Null
 }
 
 function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
