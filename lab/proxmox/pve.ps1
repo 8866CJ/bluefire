@@ -406,8 +406,19 @@ function Start-PveRound([string]$Name) {
   Start-PveStudentJob $id forensics "cd `$HOME\Desktop; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iwr $CpZip -OutFile cp.zip -UseBasicParsing; Expand-Archive cp.zip . -Force; cd $CpDir; powershell -ExecutionPolicy Bypass -File .\Forensics-Report.ps1"
   $out = Wait-PveStudentJob $id forensics 40   # 40: a busy shared node (I/O-heavy rounds next door) took over 20 min
   Set-Content "$dir\forensics.out" $out
-  Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 60 |   # no notepad left (Win11's exits on its own) = failed last command = exit 1
-    Set-Content "$dir\report.txt"
+  # The guest agent can drop out for a moment ("PID ... does not exist", "agent is not running") while the guest is
+  # still busy after the report: retry, so a blip does not leave the round without report.txt and round.json.
+  for ($try = 1; ; $try++) {
+    try {
+      $rep = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 60   # no notepad left (Win11's exits on its own) = failed last command = exit 1
+      break
+    } catch {
+      if ($try -ge 5) { throw }
+      Write-Host "$Name : fetching the report failed ($($_.Exception.Message.Trim())), retry $try of 4 in 20 s"
+      Start-Sleep 20
+    }
+  }
+  Set-Content "$dir\report.txt" $rep
   @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir\round.json"
   $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + report ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
   "README: $dir\readme.txt"
