@@ -66,3 +66,18 @@ jobs:
       # Full image build on the same disposable machine: plant, install and start
       # the scoring service, score 0, run the fix script, full marks, penalty.
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File test\windows\e2e.ps1 "$PWD\bin" "$PWD\scenarios\windows11-easy.yaml" "$PWD\test\fix\windows11-easy.ps1"
+
+  # The independent suite (tests/): invariants for every check of every scenario, the differential oracle, the scoring
+  # model, forensics answer-file edits. Known bugs are skipped in the main job; here they run as plain failures so the
+  # list stays visible (it does not gate).
+  known-bugs:
+    runs-on: ubuntu-latest
+    needs: test
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Known bugs as failures (tests/FINDINGS.md)
+        run: BF_STRICT=1 go test -mod=vendor ./tests/invariants

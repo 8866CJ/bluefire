@@ -1,0 +1,39 @@
+name: mutation
+# Measures how much the tests prove: a small defect is planted in the code, the tests run, and a defect the tests do
+# not notice is a survivor. Weekly and on demand; it never gates a pull request.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+permissions:
+  contents: read
+jobs:
+  mutate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {area: checks, pkg: internal/checks, n: 250}
+          - {area: engine, pkg: internal/engine, n: 250}
+          - {area: build, pkg: internal/build, n: 120}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o gomutate ./tests/mutation/gomutate
+      - name: Existing tests only (the package's own tests)
+        run: ./gomutate -pkg ${{ matrix.pkg }} -tests ./${{ matrix.pkg }} -n ${{ matrix.n }} -seed 1 -workers 3 -out before-${{ matrix.area }}.json | tee before-${{ matrix.area }}.txt
+      - name: With the independent suite added
+        run: ./gomutate -pkg ${{ matrix.pkg }} -tests "./${{ matrix.pkg }} ./tests/invariants" -flags -short -n ${{ matrix.n }} -seed 1 -workers 3 -out after-${{ matrix.area }}.json | tee after-${{ matrix.area }}.txt
+      - run: tail -n 1 before-${{ matrix.area }}.txt after-${{ matrix.area }}.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutation-${{ matrix.area }}
+          path: |
+            before-*.json
+            after-*.json
+            before-*.txt
+            after-*.txt
