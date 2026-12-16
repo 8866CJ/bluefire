@@ -67,12 +67,12 @@ PY
 '@
 
 # Shape (all plain values; see push.ps1 for what the web dashboard adds):
-#   as_of ISO time, error string|null, node {...}|null, pool {...}|null (first of pools), pools [ {...} per practice pool ], vms [ per-VM objects ], templates [ {id,name,running} ],
+#   as_of ISO time, error string|null, node {...}|null, pool {...}|null (first of pools), pools [ {...} per practice pool ], cluster { nodes[], vms[] (every visible VM, any pool), storages[] }, vms [ per-VM objects ], templates [ {id,name,running} ],
 #   results [ last 6 rows of results.ndjson ]
 function Get-BfLabSnapshot {
   $S = $script:BfSnapState; $now = Get-Date; $PveScript = $script:SnapPveScript
   $GuestProbe = $script:GuestProbe; $GuestProbeL = $script:GuestProbeL   # for the thread jobs' $using:
-  $snap = [ordered]@{ as_of = $now.ToString('o'); error = $null; node = $null; pool = $null; pools = @(); vms = @(); templates = @(); results = @() }
+  $snap = [ordered]@{ as_of = $now.ToString('o'); error = $null; node = $null; pool = $null; pools = @(); cluster = $null; vms = @(); templates = @(); results = @() }
   try {
     $c = Get-PveCfg
     $node = Invoke-Pve GET "$(Get-PveNodePath)/status"
@@ -82,7 +82,8 @@ function Get-BfLabSnapshot {
     $CoreLimit = if ($c.coreLimit) { $c.coreLimit } else { 18 }; $RamLimitGB = if ($c.ramLimitGB) { $c.ramLimitGB } else { 48 }
     # Both practice pools: the Windows pool from pve.json plus the Linux one (pve.json "pools" overrides the list).
     $Pools = @(if ($c.pools) { $c.pools } else { $c.pool, 'colby-linux' }) | Select-Object -Unique
-    $res = @(Invoke-Pve GET '/cluster/resources?type=vm' | Where-Object { $_.pool -in $Pools } | Sort-Object vmid)
+    $all = @(Invoke-Pve GET '/cluster/resources')   # everything the token can see: nodes, every VM (any pool or none), storage
+    $res = @($all | Where-Object { $_.type -in 'qemu', 'lxc' -and $_.pool -in $Pools } | Sort-Object vmid)
   } catch { $snap.error = "$_" }
   $vms = @{}; foreach ($v in Get-PveVms) { $vms[[int]$v.VmId] = Get-PveVm $v.Name }
 
@@ -99,6 +100,16 @@ function Get-BfLabSnapshot {
         near_limit = [bool]($on.Count -ge $RunLimit -or $cores -gt $CoreLimit * 0.85 -or $ramGB -gt $RamLimitGB * 0.85 -or $decl -gt $DiskLimitGB * 0.9) }
     })
     $snap.pool = $snap.pools[0]   # older readers
+    # The whole cluster as the Proxmox tree shows it. Nodes without Sys.Audit for this token report status only (no load).
+    $gb = { param($b) if ($b) { $b / 1GB } else { $null } }
+    $snap.cluster = [ordered]@{
+      nodes = @($all | Where-Object type -eq 'node' | Sort-Object node | ForEach-Object { [ordered]@{ name = $_.node; status = $_.status
+        cpu_pct = $(if ($null -ne $_.cpu) { $_.cpu * 100 } else { $null }); mem_used_gb = (& $gb $_.mem); mem_total_gb = (& $gb $_.maxmem); uptime_s = $_.uptime } })
+      vms = @($all | Where-Object { $_.type -in 'qemu', 'lxc' } | Sort-Object node, vmid | ForEach-Object { [ordered]@{ id = [int]$_.vmid; name = $_.name; node = $_.node
+        type = $_.type; status = $_.status; template = [bool]$_.template; pool = $_.pool; cpu_pct = $(if ($null -ne $_.cpu) { $_.cpu * 100 } else { $null })
+        mem_gb = (& $gb $_.mem); mem_max_gb = (& $gb $_.maxmem); disk_max_gb = (& $gb $_.maxdisk); uptime_s = $_.uptime } })
+      storages = @($all | Where-Object type -eq 'storage' | ForEach-Object { [ordered]@{ id = $_.storage; node = $_.node; status = $_.status; used_gb = (& $gb $_.disk); total_gb = (& $gb $_.maxdisk) } })
+    }
 
     # Guest data: one background thread per running VM (a guest-agent call takes 4+ s); a snapshot never waits for it.
     $running = @($res | Where-Object { $_.status -eq 'running' -and -not $_.template })
