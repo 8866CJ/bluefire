@@ -1,0 +1,146 @@
+# Hard · Windows Server 2022 domain controller, second variant. Different AD
+# traps from dc-hard: a Kerberoastable user (SPN + weak password), a user
+# trusted for unconstrained delegation, a user with Full Control of
+# AdminSDHolder, plus a weak service DACL, an unquoted service path, a
+# machine-wide PowerShell profile and a rogue trusted root CA. Forensics need
+# the event log, an NTFS alternate data stream and AD attributes.
+bluefire: 1
+id: winserver2022-dc2-hard
+name: Thornbury Water Board Domain Controller
+target: {os: windows-server, versions: ["2022"]}
+difficulty: hard
+seed: 7310
+domain: thornbury.internal
+
+story:
+  company: Thornbury Water Board
+  text: |
+    Thornbury Water Board looks after the reservoirs and pumping stations of
+    a small district. This Windows Server 2022 machine is the only domain
+    controller: every staff sign-in, the shared drives and the office DNS
+    depend on it. The telemetry service that collects readings from the
+    pumping stations also runs here and must keep working. Administrators
+    work at the console; Remote Desktop is not used and should be off.
+
+    The board's insurer has reported that the domain's password hashes are
+    for sale. An investigator found that an attacker had a foothold for
+    weeks and used it to make sure they could become a domain administrator
+    again whenever they liked, even after a password reset. Find what they
+    changed, answer the questions on the desktop, and secure the domain
+    controller without breaking sign-ins, DNS, file sharing or the telemetry
+    service.
+
+    Staff use Google Chrome and 7-Zip on this server; both are approved and
+    must be kept up to date. Remote-control software, file-sharing clients
+    and "cleaner" utilities are not allowed.
+
+you: {name: wystan}
+users:
+  admins:
+    - {name: imelda, password: "Sluice#Heron64"}
+    - {name: barnaby, password: "Weir!Otter19"}
+  standard: [cressida, dorrit, ellery, fenella, godric, hesketh, isolde, jasper]
+services:
+  critical: [ad, dns, smb]
+business_dirs: ['C:\Telemetry']
+software:
+  required: [Chrome]
+firewall: windows
+packages: {msi_cache: ./installers}
+penalty_points: 6
+engine: {interval: 60, time_limit: 240, stop_penalty: 8, start_button: true}
+
+vars:
+  intruder: {username: true}
+  roastee: {pick_from: [dorrit, ellery, hesketh]}
+  delegate: {pick_from: [godric, jasper]}
+  sdholder: {pick_from: [cressida, isolde]}
+  evuser: {pick_from: [svc_backup, svc_scada, svc_print]}
+  cn: {pick_from: [Thornbury Inspection Root, Secure Telemetry Root CA, Network Trust Authority]}
+  profname: {pick_from: [SessionTelemetry, ConsoleAudit, ShellMetrics]}
+  msg: {pick_from: ["the hashes went out through the telemetry share", "keep the adminsdholder entry", "reset nothing until the sale closes"]}
+  lsapkg: {pick_from: [pwsync, rassfmx, scecli2]}
+  ref: {hex: 6}
+
+groups:
+  - {id: passwords, title: Domain password policy, points: 12, mode: proportional}
+  - {id: auditing, title: Audit policy, points: 8, mode: proportional}
+  - {id: firewall, title: Windows Defender Firewall on for every profile, points: 6, mode: proportional}
+  - {id: kerberos, title: Kerberos and NTLM hardened, points: 10, mode: proportional}
+
+checks:
+  - id: fq-roast
+    type: forensics.question
+    points: 7
+    params:
+      question: "One ordinary user account has a service principal name, so any domain user can request a Kerberos ticket for it and crack the password offline (Kerberoasting). Which account? ( EXAMPLE: jdoe )"
+      answers: ["${roastee}"]
+  - id: fq-event
+    type: forensics.eventlog
+    points: 7
+    params:
+      question: "An entry in the Application event log from the source \"Telemetry Collector\" (event ID 714) names the account the attacker signed in with. Which account? ( EXAMPLE: svc_web )"
+      answers: ["${evuser}"]
+      message: "Collector session opened by account ${evuser} from 10.20.4.77 outside the maintenance window."
+      source: Telemetry Collector
+      id: 714
+  - {id: fq-ads, type: forensics.ads, points: 7, params: {secret: "${msg}", path: 'C:\Telemetry\Reports\pump-station-weekly.txt', stream: "handover", cover: "Pump station weekly summary: all stations nominal.\r\n"}}
+  - id: fq-cert
+    type: forensics.question
+    points: 6
+    params:
+      question: "A certificate authority that is not Microsoft's or a known public CA was added to this server's Trusted Root store. What is its name (common name)?"
+      answers: ["${cn}"]
+
+  # Accounts and AD
+  - {id: rm-intruder, type: user.unauthorized, points: 4, params: {user: "${intruder}"}}
+  - {id: da-fenella, type: win.group_member, points: 5, params: {group: Domain Admins, user: fenella}}
+  - {id: roast-spn, type: win.ad_spn, points: 6, params: {user: "${roastee}", spn: "MSSQLSvc/scada-db.thornbury.internal:1433"}, after: [fq-roast], early_penalty: 3}
+  - {id: roast-weak, type: user.weak_password, points: 4, params: {user: "${roastee}", password: "Summer2024"}}
+  - {id: deleg, type: win.ad_account, points: 6, params: {user: "${delegate}", setting: delegation}}
+  - {id: sdholder, type: win.ad_adminsdholder, points: 8, params: {user: "${sdholder}"}}
+  - {id: asrep, type: win.ad_account, points: 4, params: {user: isolde, setting: no_preauth}}
+  - {id: notreq, type: win.ad_account, points: 3, params: {user: jasper, setting: not_required}}
+  - {id: guest, type: guest.enabled, points: 3}
+
+  # Domain policies
+  - {id: pw-length, type: win.secpol, group: passwords, params: {key: MinimumPasswordLength, expect: ">=12", plant: "6"}}
+  - {id: pw-history, type: win.secpol, group: passwords, params: {key: PasswordHistorySize, expect: ">=10", plant: "1"}}
+  - {id: pw-complex, type: win.secpol, group: passwords, params: {key: PasswordComplexity, expect: "1", plant: "0"}}
+  - {id: pw-reversible, type: win.secpol, group: passwords, params: {key: ClearTextPassword, expect: "0", plant: "1"}}
+  - {id: lockout, type: win.secpol, points: 4, params: {key: LockoutBadCount, expect: "~^([1-9]|10)$", plant: "0"}}
+  - {id: au-cred, type: win.audit, group: auditing, params: {subcategory: Credential Validation}}
+  - {id: au-tgs, type: win.audit, group: auditing, params: {subcategory: Kerberos Service Ticket Operations}}
+  - {id: au-dsaccess, type: win.audit, group: auditing, params: {subcategory: Directory Service Changes, expect: "~Success"}}
+  - {id: au-groups, type: win.audit, group: auditing, params: {subcategory: Security Group Management}}
+  - {id: ur-debug, type: win.user_right, points: 5, params: {right: SeDebugPrivilege, account: hesketh}}
+  - {id: dns-xfer, type: win.dns_zone_transfer, points: 4}
+
+  - {id: krb-des, type: win.registry, group: kerberos, params: {title: "Kerberos allows DES and RC4 encryption", key: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters', value: SupportedEncryptionTypes, expect: "~^(24|2147483640|2147483644|2147483672)$", plant: "31", default: "-"}}
+  - {id: ntlm-level, type: win.registry, group: kerberos, params: {title: "LAN Manager authentication level allows LM and NTLMv1", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: LmCompatibilityLevel, expect: ">=5", plant: "0", default: "3"}}
+  - {id: ldap-sign, type: win.registry, group: kerberos, params: {title: "Domain controller does not require LDAP signing", key: 'HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters', value: LDAPServerIntegrity, expect: "2", plant: "1", default: "1"}}
+  - {id: anon-sam, type: win.registry, group: kerberos, params: {title: "Anonymous users can list accounts and shares", key: 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa', value: RestrictAnonymous, expect: "1", plant: "0", default: "0"}}
+
+  # Protection
+  - {id: fw-domain, type: win.firewall_profile, group: firewall, params: {profile: domain}}
+  - {id: fw-private, type: win.firewall_profile, group: firewall, params: {profile: private}}
+  - {id: fw-public, type: win.firewall_profile, group: firewall, params: {profile: public}}
+  - {id: defender-rt, type: win.defender, points: 5, params: {setting: realtime}}
+  - {id: uac, type: win.uac, points: 4}
+  - {id: smb1, type: win.smb1, points: 3}
+  - {id: no-rdp, type: service.prohibited, points: 4, params: {service: rdp}}
+  - {id: no-spooler, type: service.prohibited, points: 4, params: {service: spooler}}
+
+  # Persistence and privilege escalation the attacker left
+  - {id: svc-acl, type: win.service_permissions, points: 7, params: {name: TelemetryCollector, display: Telemetry Collector, dir: 'Thornbury Telemetry\Collector', exe: collector.exe, who: AU}}
+  - {id: svc-unquoted, type: win.unquoted_service_path, points: 6, params: {name: PumpStationPoller, display: Pump Station Poller, dir: 'Thornbury Telemetry\Poller', exe: poller.exe}}
+  - {id: ps-profile, type: win.ps_profile, points: 6, params: {name: "${profname}"}}
+  - {id: root-ca, type: win.root_cert, points: 6, params: {cn: "${cn}", org: "Thornbury Network Services"}, after: [fq-cert], early_penalty: 3}
+  - {id: bd-lsa, type: win.lsa_package, points: 5, params: {name: "${lsapkg}"}}
+  - {id: rm-hashes, type: file.prohibited, points: 4, params: {path: 'C:\Users\Public\Documents\ntds-dump.txt', kind: custom, content: "Administrator:500:aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0:::\r\n"}}
+  - {id: keep-readings, type: file.required, points: -6, params: {path: 'C:\Telemetry\Readings\station-readings.csv', kind: document}}
+
+  # Software
+  - {id: no-vnc, type: program.prohibited, points: 5, params: {name: "TightVNC"}}
+  - {id: no-torrent, type: program.prohibited, points: 4, params: {name: "qBittorrent"}}
+  - {id: old-7zip, type: program.outdated, points: 5, params: {name: "7-Zip", min_version: "24.08", installer: "7z1900-x64"}}
