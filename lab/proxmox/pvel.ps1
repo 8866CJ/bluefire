@@ -20,7 +20,7 @@ function Get-PveScenarioFile([string]$Scenario) {
   foreach ($d in $ScenarioDirsL) { $f = Join-Path $d "$Scenario.yaml"; if (Test-Path $f) { return $f } }
   throw "no scenario $Scenario in $($ScenarioDirsL -join ', ')"
 }
-function Get-PveCpBranch { if ($env:BFL_CPBRANCH) { $env:BFL_CPBRANCH } else { (Get-PveConfig).cpBranch } }
+function Get-PveCpBranch { if ($env:BFL_CPBRANCH) { $env:BFL_CPBRANCH } else { (Get-PveCfg).cpBranch } }
 function Send-PveLinuxToolkit([int]$Id) { # -> short commit of the copied branch, or $null when rounds use GitHub main
   $br = Get-PveCpBranch
   if (-not $br) { return $null }
@@ -46,6 +46,18 @@ $LinuxOs  = [ordered]@{
   debian12   = @{ iso = 'debian-12.15.0-amd64-netinst.iso'; method = 'debian'; target = 'debian', '12' }
   mint213    = @{ iso = 'linuxmint-21.3-cinnamon-64bit.iso'; method = 'ubiquity'; target = 'mint', '21' }
   mint22     = @{ iso = 'linuxmint-22.3-cinnamon-64bit.iso'; method = 'ubiquity'; target = 'mint', '22' }
+  # FreeBSD: bsdinstall scripted install (UFS), Xfce + LightDM on the first boot. Proxmox ostype 'other' (counted as a
+  # Linux slot by the cap hookscript). bash lives in /usr/local/bin there.
+  freebsd15  = @{ iso = 'FreeBSD-15.2-RELEASE-amd64-disc1.iso'; method = 'bsdinstall'; target = 'freebsd', '15'; ostype = 'other' }
+}
+function Test-PveBsdOs([string]$Os) { $LinuxOs[$Os].method -eq 'bsdinstall' }
+$GuestShellL = @{}   # vmid -> bash path in the guest (FreeBSD: /usr/local/bin/bash)
+function Get-PveGuestShell([int]$Id) {
+  if (-not $GuestShellL.ContainsKey($Id)) {
+    $os = try { (Invoke-Pve GET "$(Get-PveNodePath)/qemu/$Id/config").ostype } catch { 'l26' }
+    $GuestShellL[$Id] = if ($os -eq 'other') { '/usr/local/bin/bash' } else { '/bin/bash' }
+  }
+  $GuestShellL[$Id]
 }
 $LinuxDiskGB = 25
 
@@ -53,7 +65,7 @@ $LinuxDiskGB = 25
 function Invoke-PveGuestSh([int]$Id, [string]$Script, [int]$TimeoutSec = 300) {
   # bash inside the guest as root. Returns stdout; throws if it exits non-zero. Same retry rules as Invoke-PveGuest.
   for ($i = 1; ; $i++) {
-    try { $r = Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/exec" @{ command = @('/bin/bash', '-c', $Script) }; break }
+    try { $r = Invoke-Pve POST "$(Get-PveNodePath)/qemu/$Id/agent/exec" @{ command = @((Get-PveGuestShell $Id), '-c', $Script) }; break }
     catch { if ($i -ge 4 -or "$_" -notmatch 'got timeout|guest agent is not running') { throw }; Start-Sleep 20 }
   }
   $end = (Get-Date).AddSeconds($TimeoutSec)
@@ -96,6 +108,18 @@ function New-PveLinuxInstallIso([string]$Os, [string]$Out) {
   if (-not (Test-Path "$src.ok")) { throw "$src is missing or not verified (fetch it first)" }
   $hash = (Get-PveStudentPassword | & openssl passwd -6 -stdin).Trim(); if ($LASTEXITCODE -or $hash -notmatch '^\$6\$') { throw 'openssl passwd failed' }
   $w = Join-Path ([IO.Path]::GetTempPath()) "bfl-inst-$Os"; Remove-Item $w -Recurse -Force -ErrorAction SilentlyContinue
+  if ($o.method -eq 'bsdinstall') {
+    # bsdinstall runs /etc/installerconfig from the install media by itself (rc.local); the loader needs no edit.
+    New-Item -ItemType Directory $w | Out-Null
+    (Get-Content (Join-Path $PveDir 'freebsd/installerconfig') -Raw).Replace('{{HOST}}', "tpll-$Os").Replace('{{HASH}}', $hash) | Set-Content "$w/installerconfig" -NoNewline
+    Remove-Item "$Out.part" -Force -ErrorAction SilentlyContinue
+    # FreeBSD's El Torito images are not files in the ISO tree, so the image cannot be rebuilt (replay); instead the
+    # file is appended as a new session to a copy, and the boot images stay where they are (keep).
+    Copy-Item $src "$Out.part"
+    $x = & xorriso -dev "$Out.part" -map "$w/installerconfig" /etc/installerconfig -boot_image any keep -commit 2>&1
+    if ($LASTEXITCODE) { throw "xorriso remaster of $($o.iso) failed: $($x | Select-Object -Last 5 | Out-String)" }
+    Move-Item "$Out.part" $Out -Force; Remove-Item $w -Recurse -Force; return
+  }
   New-Item -ItemType Directory "$w/bf" | Out-Null
   foreach ($f in 'firstboot.sh', 'bf-firstboot.service', 'bf-launch', 'bf-launch.service') { Copy-Item (Join-Path $LinDir $f) "$w/bf/" }
   $fill = { param($t) $t.Replace('{{HOST}}', "tpll-$Os").Replace('{{HASH}}', $hash) }
@@ -132,7 +156,7 @@ function New-PveLinuxTemplate([ValidateScript({ $LinuxOs.Contains($_) })][string
   try { $inst = Send-PveFile $iso $c.isoStorage iso } finally { Remove-Item $iso -Force }   # holds the password hash
   $id = [int](Invoke-Pve GET '/cluster/nextid')
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu" @{
-      vmid = $id; name = "tplL-$Os"; pool = $c.pool; ostype = 'l26'; machine = 'q35'; bios = 'ovmf'; cpu = 'x86-64-v2-AES'
+      vmid = $id; name = "tplL-$Os"; pool = $c.pool; ostype = $(if ($LinuxOs[$Os].ostype) { $LinuxOs[$Os].ostype } else { 'l26' }); machine = 'q35'; bios = 'ovmf'; cpu = 'x86-64-v2-AES'
       cores = $c.cores; memory = $c.memoryMB; balloon = 0; scsihw = 'virtio-scsi-single'
       efidisk0 = "$($c.storage):1,efitype=4m,pre-enrolled-keys=0,format=qcow2"; scsi0 = "$($c.storage):$LinuxDiskGB,format=qcow2,discard=on,ssd=1"
       ide2 = "$inst,media=cdrom"; net0 = $c.net; vga = 'std'; agent = '1'; boot = 'order=scsi0;ide2' })
@@ -154,35 +178,58 @@ printf '{"user":"%s","sudo":%s,"launch":%s,"agent":"%s","practice":%s,"firstboot
   "$(awk -F: '$3>=1000 && $3<60000 && $1!="student"{printf "%s ",$1}' /etc/passwd)"
 '@
 
+$TemplateProbeB = @'
+g=$(id -Gn student 2>/dev/null)
+printf '{"user":"%s","sudo":%s,"launch":%s,"agent":"%s","practice":%s,"firstboot":"%s","os":"%s","dm":"%s","autologin":%s,"others":"%s"}\n' \
+  "$(pw usershow student 2>/dev/null | cut -d: -f1)" \
+  "$(echo " $g " | grep -q ' wheel ' && test -f /usr/local/etc/sudoers.d/wheel && echo true || echo false)" \
+  "$(test -x /usr/local/etc/rc.d/bf_launch && test "$(sysrc -n bf_launch_enable)" = YES && echo true || echo false)" \
+  "$(service qemu-guest-agent status >/dev/null 2>&1 && echo active || echo inactive)" "$(test -e /etc/bluefire-practice-vm && echo true || echo false)" \
+  "$(grep -ao 'BF-FIRSTBOOT-DONE\|BF-FIRSTBOOT-FAILED.*' /var/log/bf-firstboot.log 2>/dev/null | grep -v '^+' | tail -n1 | tr -d '"\\')" "freebsd $(freebsd-version -u)" \
+  "$(test "$(sysrc -n lightdm_enable 2>/dev/null)" = YES && echo lightdm)" \
+  "$(grep -qs '^autologin-user=student' /usr/local/etc/lightdm/lightdm.conf && echo true || echo false)" \
+  "$(awk -F: '$3>=1000 && $3<60000 && $1!="student"{printf "%s ",$1}' /etc/passwd)"
+'@
+
 function Complete-PveLinuxTemplate([ValidateScript({ $LinuxOs.Contains($_) })][string]$Os, [int]$WaitMinutes = 120) {
   # Wait for the install + first boot to power the VM off, boot it once to check it through the guest agent, then make
   # it generic (fresh machine-id per clone: DHCP leases key on it), drop the install CD, convert it to the template.
   $c = Get-PveCfg; $id = $c.newTemplates[$Os]; if (-not $id) { throw "no tplL-$Os being installed (New-PveLinuxTemplate $Os)" }
+  $bsd = Test-PveBsdOs $Os; $probe = if ($bsd) { $TemplateProbeB } else { $TemplateProbeL }
   # Re-run after a stop part-way: a guest that already reports the first boot done needs no more waiting.
-  $ready = (Get-PveStatus $id) -eq 'running' -and (Test-PveAgent $id) -and $(try { (Invoke-PveGuestSh $id $TemplateProbeL 60 | ConvertFrom-Json).firstboot -eq 'BF-FIRSTBOOT-DONE' } catch { $false })
+  $ready = (Get-PveStatus $id) -eq 'running' -and (Test-PveAgent $id) -and $(try { (Invoke-PveGuestSh $id $probe 60 | ConvertFrom-Json).firstboot -eq 'BF-FIRSTBOOT-DONE' } catch { $false })
   if (-not $ready -and -not (Wait-PveStopped $id $WaitMinutes)) { throw "tplL-$Os (VM $id) still running after $WaitMinutes min: look at its console" }
   Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ ide2 = 'none,media=cdrom'; boot = 'order=scsi0' } | Out-Null
   if (-not $ready) { Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start") }
   for ($boot = 1; ; $boot++) {
     # An installer that powered off instead of rebooting leaves the first-boot setup for this boot: it powers off again.
     if (-not (Wait-PveAgent $id 30)) { throw "tplL-$Os (VM $id): no guest agent: first-boot setup failed? (console, /var/log/bf-firstboot.log)" }
-    $p = Invoke-PveGuestSh $id $TemplateProbeL 60 | ConvertFrom-Json
+    $p = Invoke-PveGuestSh $id $probe 60 | ConvertFrom-Json
     if ($p.firstboot -eq 'BF-FIRSTBOOT-DONE' -or $boot -ge 2) { break }
     if (-not (Wait-PveStopped $id 60)) { throw "tplL-$Os (VM $id): first-boot setup still running after 60 min" }
     Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
   }
   $bad = @()
-  if ($p.user -ne 'student') { $bad += 'no student account' }; if (-not $p.sudo) { $bad += 'student is not in sudo' }
+  if ($p.user -ne 'student') { $bad += 'no student account' }; if (-not $p.sudo) { $bad += 'student is not an administrator (sudo/wheel)' }
   if (-not $p.launch) { $bad += 'bf-launch not installed' }; if ($p.practice) { $bad += '/etc/bluefire-practice-vm exists' }
   if ($p.firstboot -ne 'BF-FIRSTBOOT-DONE') { $bad += "first boot did not finish: $($p.firstboot)" }; if (-not $p.autologin) { $bad += 'no autologin' }
   if ($p.others.Trim()) { $bad += "extra accounts: $($p.others)" }
   if ($bad) { throw "tplL-$Os (VM $id, left running): $($bad -join '; ')" }
+  if ($bsd) {
+    # Generic per clone: hostid and host keys are made again on the next boot when missing; no DHCP lease kept.
+    Invoke-PveGuestSh $id @'
+rm -f /var/log/bf-firstboot.log /root/.bash_history /home/student/.bash_history /root/.sh_history /home/student/.sh_history
+rm -f /etc/hostid /etc/ssh/ssh_host_* /var/db/dhclient.leases.* /var/log/qemu-ga.log
+(sleep 2; shutdown -p now) >/dev/null 2>&1 &
+'@ 60 | Out-Null
+  } else {
   Invoke-PveGuestSh $id @'
 rm -f /var/log/bf-firstboot.log /root/.bash_history /home/student/.bash_history
 truncate -s0 /etc/machine-id; rm -f /var/lib/dbus/machine-id; ln -s /etc/machine-id /var/lib/dbus/machine-id
 journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1
 (sleep 2; systemctl -i --no-block poweroff) >/dev/null 2>&1 &
 '@ 60 | Out-Null
+  }
   if (-not (Wait-PveStopped $id 5)) { Stop-PveVm $id }
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/template")
   # By name, not from ide2: a re-run after a stop part-way finds the CD already detached.
