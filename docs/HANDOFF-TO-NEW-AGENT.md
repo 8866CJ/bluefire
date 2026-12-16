@@ -53,29 +53,34 @@ scenarios were mostly 100% after toolkit fixes (many were replays, not first pas
 
 The pipeline is paused until the move to the Grok-based VM. After the switch, in this order:
 
-1. **Play blind-2.** Pushed to `IRIT-able/bluefire` at `9c7e879`, on top of `blind-1`. Scenarios:
+1. **Stop writing answer keys on the player's host.** `pve.ps1` and `pvel.ps1` still run `bluefire key` and write
+   `coach-keys/<name>.key.html` before a round, which defeats blind play. Change them to fetch the key from the image
+   after the round instead: POST `confirm=end` to `http://127.0.0.1:8640/review` (this ends the round for good and freezes
+   the score), then GET `/review/key` (and `/review` for every check's result). Do it on the new host with a real round to
+   test against. See D43 in docs/DECISIONS.md.
+2. **Play blind-2.** Pushed to `IRIT-able/bluefire` at `9c7e879`, on top of `blind-1`. Scenarios:
    `winserver2022-moorland-hard`, `windows11-saltmarsh-hard`, `debian12-tannery-hard`, `mint21-orchard-hard`,
    `freebsd15-lantern-hard`. **Not played yet.** Play them blind: never open their yaml, their goldens
    (`internal/docs/testdata/<id>.*`), the coach key or the git diff before the first pass is scored, and never put their
    check details in any doc. Report first-pass and replay scores separately (RUNBOOK section 6).
-2. **Finish the Windows regression sweep** with toolkit commit `0617df6`: replay every Windows scenario (23 now) with that
+3. **Finish the Windows regression sweep** with toolkit commit `0617df6`: replay every Windows scenario (23 now) with that
    toolkit, three VMs at a time (2 Server/1 Win11, then 2 Win11/1 Server), `note: regression sweep` in `results.ndjson`.
    Anything below 100% is a toolkit bug (fix, replay) or a scenario bug (report to the author). Do the Linux/FreeBSD sweep
    after, one VM per distro.
-3. **Review and merge the independent test-suite PRs** from the `indep-tests` session.
-4. **Ian's decision: merge `windows` into `main`?** Options: merge `windows` into `main` (one history, `windows/` beside
+4. **Review and merge the independent test-suite PRs** from the `indep-tests` session.
+5. **Ian's decision: merge `windows` into `main`?** Options: merge `windows` into `main` (one history, `windows/` beside
    `freebsd/`), or keep two branches and merge `main` into `windows` regularly. Whichever is chosen, update the toolkit's
    AGENTS.md and `pve.ps1` (`$CpZip`/`$CpDir` name a fork branch of the toolkit).
-5. **Host runbooks:** `lab/proxmox/RUNBOOK-WINDOWS-HOST.md` (with `lab/proxmox/tools/`) is merged;
+6. **Host runbooks:** `lab/proxmox/RUNBOOK-WINDOWS-HOST.md` (with `lab/proxmox/tools/`) is merged;
    `lab/proxmox/RUNBOOK-LINUX-HOST.md` comes through its own PR from the Linux host. Read both next to the main RUNBOOK.
-6. **Merge `blind-1` and the docs PRs**, and add the `blind-1` scores to the table above.
-7. **Point the rounds at the right toolkit branch.** `pve.ps1` now reads `BF_CPREPO` (local checkout, for the commit id)
+7. **Merge `blind-1` and the docs PRs**, and add the `blind-1` scores to the table above.
+8. **Point the rounds at the right toolkit branch.** `pve.ps1` now reads `BF_CPREPO` (local checkout, for the commit id)
    and `BF_CPZIP` (the branch zip the Windows guests download). After the switch set `BF_CPZIP` to the branch the rounds
    should test, e.g. `https://github.com/IRIT-able/cp-linux-hardening/archive/refs/heads/windows.zip`. The Linux pool uses
    `main` or `cpBranch` in `pve.json`.
    **Pipeline hardening (small PRs):** stop tracking `lab/proxmox/pve.json` (`git rm --cached`, after each host has its
    own copy); rotate the API token (it was once pasted in a chat).
-8. **Open TODO items** in [TODO.md](../TODO.md): lived-in images, more Windows policy and rights checks, AD and IIS depth,
+9. **Open TODO items** in [TODO.md](../TODO.md): lived-in images, more Windows policy and rights checks, AD and IIS depth,
    more forensics question types.
 
 ## Where things live
