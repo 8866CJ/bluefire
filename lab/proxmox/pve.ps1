@@ -373,16 +373,23 @@ function Start-PveRound([string]$Name) {
   # scripts + Forensics-Report) as the student. Leaves readme.txt and report.txt in a new rounds\ folder.
   $v = Get-PveVm $Name; $id = $v.vmid
   if ($v.status -notin 'ready', 'played') { throw "$Name is $($v.status), not ready" }
-  Set-PvePhase $Name 'reverting to practice and booting'
-  Stop-PveVm $id -Hard
-  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/snapshot/practice/rollback")
-  Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores } | Out-Null
-  Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
-  if (-not (Wait-PveAgent $id 15)) { throw "$Name : guest agent never came up" }
-  Set-PvePhase $Name 'waiting for the engine''s first scoring pass'
-  $end = (Get-Date).AddMinutes(20)
-  do { Start-Sleep 15; $r = try { Invoke-PveGuest $id '(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/round).Content' 30 | ConvertFrom-Json } catch { $null } } until ($r.ready -or (Get-Date) -gt $end)
-  if (-not $r.ready) { throw "$Name : the engine was not ready after 20 min" }
+  # One retry: a reverted guest sometimes hangs on its first boot (0% CPU, memory full, agent silent).
+  for ($try = 1; ; $try++) {
+    Set-PvePhase $Name $(if ($try -gt 1) { 'first boot hung - reverting and booting again' } else { 'reverting to practice and booting' })
+    Stop-PveVm $id -Hard
+    Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/snapshot/practice/rollback")
+    Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores } | Out-Null
+    Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
+    $r = $null
+    if (Wait-PveAgent $id 15) {
+      Set-PvePhase $Name 'waiting for the engine''s first scoring pass'
+      $end = (Get-Date).AddMinutes(20)
+      do { Start-Sleep 15; $r = try { Invoke-PveGuest $id '(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8640/api/round).Content' 30 | ConvertFrom-Json } catch { $null } } until ($r.ready -or (Get-Date) -gt $end)
+    }
+    if ($r.ready) { break }
+    if ($try -ge 2) { throw "$Name : the engine was not ready after 20 min (twice; the first boot was retried)" }
+    Write-Host "$Name : no engine after boot $try (hung first boot?) - reverting and booting once more"
+  }
   # The Start round button is a plain form POST to /start from 127.0.0.1 (no team ID on these scenarios).
   if ($r.gated -and -not $r.started) { Invoke-PveGuest $id "Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8640/start -Body @{ team = '' } | Out-Null" 60 | Out-Null }
   $t0 = Get-Date
