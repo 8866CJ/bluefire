@@ -82,7 +82,7 @@ func (m *svcCheck) Describe() Desc {
 			Changes: ch, Dedupe: "service:" + canonSvc(m.name), Also: m.pkgKeys()}
 	}
 	return Desc{Title: "Service " + m.name + " stopped and disabled (or removed)",
-		Fix:     "The README does not list " + m.name + " as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; FreeBSD: `sudo service <name> stop` and `sudo sysrc <name>_enable=NO`, or `pkg delete`; Windows: set Startup type to Disabled and stop it).",
+		Fix:     "The README does not list " + m.name + " as required. Stop and disable it (Linux: `sudo systemctl disable --now <unit>` or purge the package; Windows: set Startup type to Disabled and stop it).",
 		Changes: ch, Dedupe: "service:" + canonSvc(m.name), Also: m.pkgKeys()}
 }
 

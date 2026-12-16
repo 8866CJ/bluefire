@@ -58,7 +58,7 @@ type userUnauth struct{ user string }
 
 func (m *userUnauth) Describe() Desc {
 	return Desc{Title: "Removed unauthorized user " + m.user,
-		Fix:     "Delete the account (Linux: `sudo deluser --remove-home " + m.user + "`; FreeBSD: `sudo pw userdel " + m.user + " -r`; Windows: `net user " + m.user + " /delete`). It is not on the README's list of authorized users.",
+		Fix:     "Delete the account (Linux: `sudo deluser --remove-home " + m.user + "`; Windows: `net user " + m.user + " /delete`). It is not on the README's list of authorized users.",
 		Changes: []string{"create user " + m.user}, Dedupe: "account:" + m.user}
 }
 func (m *userUnauth) Inject(c *Ctx) error { return ensureUser(c, m.user) }
@@ -96,7 +96,7 @@ type adminUnauth struct{ user string }
 
 func (m *adminUnauth) Describe() Desc {
 	return Desc{Title: "User " + m.user + " is no longer an administrator",
-		Fix:     "Remove " + m.user + " from the administrators group (Linux: `sudo gpasswd -d " + m.user + " sudo`; FreeBSD: `sudo pw groupmod wheel -d " + m.user + "`; Windows: `net localgroup Administrators " + m.user + " /delete`). The README lists them as a standard user.",
+		Fix:     "Remove " + m.user + " from the administrators group (Linux: `sudo gpasswd -d " + m.user + " sudo`; Windows: `net localgroup Administrators " + m.user + " /delete`). The README lists them as a standard user.",
 		Changes: []string{"ensure user " + m.user + " exists", "add " + m.user + " to the administrators group"}, Dedupe: "admin:" + m.user,
 		Also: []string{"account:" + m.user}} // deleting the account also clears this
 }

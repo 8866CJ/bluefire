@@ -301,7 +301,7 @@ func (m *mustInstall) Describe() Desc {
 	if m.why != "" {
 		task = "Install " + m.pkg + ": " + m.why
 	}
-	return Desc{Title: "Installed required package " + m.pkg, Fix: "`sudo apt install " + m.pkg + "` (FreeBSD: `sudo pkg install " + m.pkg + "`).",
+	return Desc{Title: "Installed required package " + m.pkg, Fix: "`sudo apt install " + m.pkg + "`.",
 		Changes: []string{"remove package " + m.pkg + " if it is installed"}, Dedupe: "package:" + m.pkg, Task: task}
 }
 func (m *mustInstall) Inject(c *Ctx) error {
