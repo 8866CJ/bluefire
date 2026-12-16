@@ -45,14 +45,13 @@ cd /
 rm -rf /root/bf /dev/shm/bfpass
 [ $rc -eq 0 ] || fail "bluefire build exited with $rc (it reverted itself; see above)"
 
-# Clean up: the launcher (its absence is what tells the host the build finished), the CDs' mounts, this log, shell
-# histories, the journal of this boot (the guest agent and the build log commands to it).
+# Clean up: the launcher (its absence is what tells the host the build finished), the CDs' mounts, this log.
+# Not shell histories or the journal: bluefire build already clears those at its end and then plants forensics
+# evidence again (another account's .bash_history, a message tagged in the journal); clearing them here erased it.
 systemctl disable bf-launch.service
 rm -f /etc/systemd/system/bf-launch.service /usr/local/sbin/bf-launch
 systemctl daemon-reload
 umount $S 2>/dev/null
-rm -f /root/.bash_history /home/*/.bash_history
 echo 'BF-BUILD-DONE'
 rm -f "$LOG"
-journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1
 exit 0

@@ -45,12 +45,12 @@ rm -rf /root/bf
 rm -f $SECRET/bfpass; umount $SECRET 2>/dev/null; rmdir $SECRET 2>/dev/null
 [ $rc -eq 0 ] || fail "bluefire build exited with $rc (it reverted itself; see above)"
 
-# Clean up: the launcher (its absence is what tells the host the build finished), the scenario CD's mount, this log,
-# shell histories. The launcher names below are the template's (bf_launch rc.d script + /usr/local/sbin/bf-launch).
+# Clean up: the launcher (its absence is what tells the host the build finished), the scenario CD's mount, this log.
+# Not shell histories: bluefire build clears them itself and then plants forensics evidence again (another account's
+# shell history); clearing them here erased it. The launcher names below are the template's (bf_launch rc.d script + /usr/local/sbin/bf-launch).
 sysrc -x bf_launch_enable >/dev/null 2>&1
 rm -f /usr/local/etc/rc.d/bf_launch /usr/local/sbin/bf-launch
 umount $S 2>/dev/null; rmdir $S 2>/dev/null
-rm -f /root/.bash_history /root/.sh_history /root/.history /home/*/.bash_history /home/*/.sh_history /home/*/.history
 echo 'BF-BUILD-DONE'
 rm -f "$LOG"
 exit 0
