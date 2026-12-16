@@ -188,11 +188,9 @@ Report each round in one line: scenario, score, run time, misses (or "none").
 
 ## 8. Failures seen, and what handles them
 
-As of 2026-12-16, several of these fixes are in branches that are not merged into `main` yet:
-- `pipeline-fixes`: the agent retries, `DisableDomainCreds`, DC relaunch temp names, BITS as SYSTEM.
-- `fix/win-build-retries`: the Defender retry and BITS quoting.
-
-If your `pve.ps1` or `internal/host/windows.go` lacks one, merge those branches first.
+As of 2026-12-16, `main` already has the agent retries, `DisableDomainCreds`, the DC relaunch temp names and
+BITS as SYSTEM (`pipeline-fixes`, PR #7). Only the Defender retry and the BITS quoting are still pending
+(`fix/win-build-retries`, PR #8). If your `internal/host/windows.go` has no `mpRetry`, merge that branch first.
 
 | Symptom | Cause | Handling |
 |---|---|---|
