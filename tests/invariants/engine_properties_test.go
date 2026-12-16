@@ -2,6 +2,7 @@ package invariants
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"testing"
 
@@ -165,6 +166,43 @@ func TestAdvertisedMaxIsReachable(t *testing.T) {
 			}
 			if got.Max != res.MaxPoints() {
 				t.Errorf("%s seed %d: engine max %d != scenario max %d", name(f), seed, got.Max, res.MaxPoints())
+			}
+		}
+	}
+}
+
+// Groups: the points of a group are fixed by how many of its members pass, never by the members' own values.
+func TestGroupScoringMatchesRules(t *testing.T) {
+	r := rand.New(rand.NewSource(31))
+	for i := 0; i < 1500; i++ {
+		n := 1 + r.Intn(7)
+		var defs []scenario.CheckDef
+		descs := map[string]check.Desc{}
+		res := map[string]engine.Result{}
+		ok := 0
+		for j := 0; j < n; j++ {
+			id := fmt.Sprintf("m%d", j)
+			defs = append(defs, scenario.CheckDef{ID: id, Type: "user.unauthorized", Points: 1 + r.Intn(9), Group: "g"})
+			descs[id] = check.Desc{Title: id, Dedupe: "k" + id}
+			st := []check.State{check.Pass, check.Fail, check.Unknown}[r.Intn(3)]
+			if st == check.Pass {
+				ok++
+			}
+			res[id] = engine.Result{State: st}
+		}
+		pts := 3 + r.Intn(20)
+		for _, mode := range []string{"proportional", "all_or_nothing"} {
+			g := []scenario.Group{{ID: "g", Points: pts, Mode: mode}}
+			got := engine.Summarize(engine.Score(defs, g, descs, res), nil)
+			want := 0
+			switch {
+			case mode == "all_or_nothing" && ok == n:
+				want = pts
+			case mode == "proportional":
+				want = int(math.Floor(float64(pts)*float64(ok)/float64(n) + 0.5))
+			}
+			if got.Points != want || got.Max != pts {
+				t.Fatalf("case %d %s: %d of %d members pass, group worth %d: engine says %d points / max %d, the rules say %d / %d", i, mode, ok, n, pts, got.Points, got.Max, want, pts)
 			}
 		}
 	}
