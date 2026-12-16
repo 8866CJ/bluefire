@@ -562,3 +562,36 @@ func TestTeamIDModes(t *testing.T) {
 		t.Fatal("team not persisted")
 	}
 }
+
+// actMod is the student acting while a pass is running: reading it answers "q", then does "evidence".
+type actMod struct{}
+
+func (actMod) Describe() check.Desc {
+	return check.Desc{Title: "Act", Fix: "none", Changes: []string{"none"}, Dedupe: "act"}
+}
+func (actMod) Inject(*check.Ctx) error { return nil }
+func (actMod) Revert(*check.Ctx) error { return nil }
+func (actMod) Check(c *check.Ctx) (check.State, string) {
+	if h, ok := c.Host.(*host.Fake); ok && !host.Exists(h, "/flags/q") {
+		set(h, "q", "evidence")
+	}
+	return check.Pass, "acted"
+}
+
+func TestAnswerGivenDuringAPassIsNotOutOfOrder(t *testing.T) {
+	check.Register(&check.Type{
+		Name: "test.act", Category: "Test", Summary: "answers q, then does evidence, while being read", OS: []string{"linux"},
+		New:      func(p check.Params, f *check.Facts) check.Module { return actMod{} },
+		Fixtures: []check.Fixture{{Name: "x", Params: check.Params{}, Fix: func(host.Host) error { return nil }}},
+	})
+	// The question comes first in the scenario, as forensics questions do; the answer and the change land mid-pass.
+	b := &seal.Bundle{Checks: []scenario.CheckDef{
+		flag("q", 6),
+		{ID: "act", Type: "test.act", Points: 1},
+		flag("evidence", 4, func(c *scenario.CheckDef) { c.After, c.EarlyPenalty = []string{"q"}, 3 }),
+	}}
+	e, _, _ := newEngine(t, b)
+	if r := e.Tick(); r.Penalties != 0 || r.Points != 11 {
+		t.Fatalf("answered before the change, inside one pass: %+v", r.Totals)
+	}
+}
