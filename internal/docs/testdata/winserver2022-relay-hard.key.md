@@ -122,7 +122,7 @@
 
 - Check: `pw-maxage` (`win.secpol`, Password policy)
 - How to fix: secpol.msc → Account Policies → set "Maximum password age" so that the value is a value matching ^([1-9]|[1-8][0-9]|90)$.
-- Planted by the build: set secpol MaximumPasswordAge to 0
+- Planted by the build: set secpol MaximumPasswordAge to 999
 
 ### 11. Security policy: Account lockout threshold is a value matching ^([1-9]|10)$ — +4 pts
 
