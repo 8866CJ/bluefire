@@ -23,7 +23,26 @@ var (
 	linux   = []string{"linux"}
 	windows = []string{"windows"}
 	both    = []string{"linux", "windows"}
+	freebsd = []string{"freebsd"}
+	unix    = []string{"linux", "freebsd"}            // Linux and FreeBSD
+	allOS   = []string{"linux", "windows", "freebsd"} // every target
 )
+
+// unixLike reports whether the host is Linux or FreeBSD.
+func unixLike(h host.Host) bool { return host.Unix(h) }
+
+// alsoBSD returns the fixtures with a FreeBSD copy of every Linux one, for
+// checks whose Linux fixtures hold on FreeBSD unchanged.
+func alsoBSD(fxs ...check.Fixture) []check.Fixture {
+	out := append([]check.Fixture(nil), fxs...)
+	for _, fx := range fxs {
+		if fx.OS == "linux" {
+			fx.OS = "freebsd"
+			out = append(out, fx)
+		}
+	}
+	return out
+}
 
 const absent = "\x00absent"
 

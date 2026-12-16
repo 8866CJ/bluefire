@@ -7,7 +7,7 @@ import (
 
 func init() {
 	check.Register(&check.Type{
-		Name: "user.unauthorized", Category: "Accounts", OS: both,
+		Name: "user.unauthorized", Category: "Accounts", OS: allOS,
 		Summary: "An account that is not on the README's list exists; scored when it is removed.",
 		Params:  []check.Param{str("user", "Account name to plant.", true)},
 		Validate: func(p P, f *Facts) []string {
@@ -21,7 +21,7 @@ func init() {
 			Fix: func(h host.Host) error { return h.UserDel("mallory") }}},
 	})
 	check.Register(&check.Type{
-		Name: "user.authorized", Category: "Accounts", OS: both, Penalty: true,
+		Name: "user.authorized", Category: "Accounts", OS: allOS, Penalty: true,
 		Summary: "An authorized account must keep existing; penalty if it is deleted.",
 		Params:  []check.Param{str("user", "Authorized account name.", true)},
 		New:     func(p P, f *Facts) check.Module { return &userAuth{p.Str("user")} },
@@ -30,7 +30,7 @@ func init() {
 			Break: func(h host.Host) error { return h.UserDel("quill") }}},
 	})
 	check.Register(&check.Type{
-		Name: "admin.unauthorized", Category: "Accounts", OS: both,
+		Name: "admin.unauthorized", Category: "Accounts", OS: allOS,
 		Summary: "A user who should be a standard user has administrator rights; scored when they are removed from the admin group.",
 		Params:  []check.Param{str("user", "Account that wrongly has admin rights.", true)},
 		Validate: func(p P, f *Facts) []string {
@@ -44,7 +44,7 @@ func init() {
 			Fix: func(h host.Host) error { return h.GroupDelMember(host.AdminGroup(h), "mina") }}},
 	})
 	check.Register(&check.Type{
-		Name: "admin.authorized", Category: "Accounts", OS: both, Penalty: true,
+		Name: "admin.authorized", Category: "Accounts", OS: allOS, Penalty: true,
 		Summary: "An authorized administrator must keep admin rights; penalty if demoted or deleted.",
 		Params:  []check.Param{str("user", "Authorized administrator.", true)},
 		New:     func(p P, f *Facts) check.Module { return &adminAuth{p.Str("user")} },
@@ -58,7 +58,7 @@ type userUnauth struct{ user string }
 
 func (m *userUnauth) Describe() Desc {
 	return Desc{Title: "Removed unauthorized user " + m.user,
-		Fix:     "Delete the account (Linux: `sudo deluser --remove-home " + m.user + "`; Windows: `net user " + m.user + " /delete`). It is not on the README's list of authorized users.",
+		Fix:     "Delete the account (Linux: `sudo deluser --remove-home " + m.user + "`; FreeBSD: `sudo pw userdel " + m.user + " -r`; Windows: `net user " + m.user + " /delete`). It is not on the README's list of authorized users.",
 		Changes: []string{"create user " + m.user}, Dedupe: "account:" + m.user}
 }
 func (m *userUnauth) Inject(c *Ctx) error { return ensureUser(c, m.user) }
@@ -96,7 +96,7 @@ type adminUnauth struct{ user string }
 
 func (m *adminUnauth) Describe() Desc {
 	return Desc{Title: "User " + m.user + " is no longer an administrator",
-		Fix:     "Remove " + m.user + " from the administrators group (Linux: `sudo gpasswd -d " + m.user + " sudo`; Windows: `net localgroup Administrators " + m.user + " /delete`). The README lists them as a standard user.",
+		Fix:     "Remove " + m.user + " from the administrators group (Linux: `sudo gpasswd -d " + m.user + " sudo`; FreeBSD: `sudo pw groupmod wheel -d " + m.user + "`; Windows: `net localgroup Administrators " + m.user + " /delete`). The README lists them as a standard user.",
 		Changes: []string{"ensure user " + m.user + " exists", "add " + m.user + " to the administrators group"}, Dedupe: "admin:" + m.user,
 		Also: []string{"account:" + m.user}} // deleting the account also clears this
 }
@@ -167,7 +167,7 @@ func (m *adminAuth) Revert(c *Ctx) error {
 
 func init() {
 	check.Register(&check.Type{
-		Name: "user.you", Category: "Accounts", OS: both, Penalty: true,
+		Name: "user.you", Category: "Accounts", OS: allOS, Penalty: true,
 		Summary: "The (you) account must stay usable: present, enabled and an administrator. Its password is never read or changed.",
 		Params:  []check.Param{str("user", "The (you) account.", true)},
 		New:     func(p P, f *Facts) check.Module { return &userYou{p.Str("user")} },
