@@ -49,6 +49,7 @@ function Send-PveLinuxToolkit([int]$Id) { # -> short commit of the copied branch
     bash -c "git -C '$CpRepo' archive --prefix=$CpDirL/ '$br' | gzip -9 > '$tmp'"
     $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($tmp))
   } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+  if (Test-PveIdBsd $Id) { Send-PveBsdToolkitCd $Id $br $commit; return "$br@$commit" }
   Invoke-PveGuestSh $Id "rm -f /home/$TplUser/.cptk.b64.*" 30 | Out-Null
   $n = 0
   for ($i = 0; $i -lt $b64.Length; $i += 40000) {   # the file-write API takes about 60 KB per call
@@ -56,6 +57,33 @@ function Send-PveLinuxToolkit([int]$Id) { # -> short commit of the copied branch
   }
   Invoke-PveGuestSh $Id "chmod 644 /home/$TplUser/.cptk.b64.*" 30 | Out-Null
   "$br@$commit"
+}
+# FreeBSD's qemu-ga hangs (until a reboot) on an agent message of about 4 KB or more, so a file write must stay well
+# under that: small files are written in pieces and joined in the guest, and the toolkit comes on a CD instead.
+$BsdChunk = 1200
+$BflVolLog = Join-Path $PSScriptRoot 'bfl-volumes.ndjson'   # every bfl- volume this side uploads (never committed)
+function Write-PveLinuxGuestFile([int]$Id, [string]$Path, [string]$Text) {
+  if (-not (Test-PveIdBsd $Id) -or $Text.Length -le $BsdChunk) { Write-PveGuestFile $Id $Path $Text; return }
+  $n = 0
+  for ($i = 0; $i -lt $Text.Length; $i += $BsdChunk) { Write-PveGuestFile $Id ("$Path.bfpart{0:d3}" -f $n) $Text.Substring($i, [Math]::Min($BsdChunk, $Text.Length - $i)); $n++ }
+  Invoke-PveGuestSh $Id "cat '$Path'.bfpart* > '$Path' && rm -f '$Path'.bfpart*" 30 | Out-Null
+}
+function Send-PveBsdToolkitCd([int]$Id, [string]$Br, [string]$Commit) {
+  # bfl-cptk-<commit>.iso (label CPTK) with cptk.tgz, put in the VM's CD drive (ide2, present since the round's boot).
+  # The round's commands copy it to ~/.cptk.tgz with sudo. Kept on colby-storage for re-use; recorded in $BflVolLog.
+  $iso = Join-Path $IsoDir "bfl-cptk-$Commit.iso"
+  if (-not (Test-Path $iso)) {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) "bfl-cptk-$Commit"; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dir | Out-Null
+    bash -c "git -C '$CpRepo' archive --prefix=$CpDirL/ '$Br' | gzip -9 > '$dir/cptk.tgz'"
+    New-IsoFromFolder $dir "$iso.part" 'CPTK'; Remove-Item $dir -Recurse -Force; Move-Item "$iso.part" $iso
+  }
+  $st = (Get-PveCfg).isoStorage; $vol = "${st}:iso/bfl-cptk-$Commit.iso"
+  $had = Invoke-Pve GET "$(Get-PveNodePath)/storage/$st/content?content=iso" | Where-Object volid -eq $vol
+  $vol = Send-PveFile $iso $st iso
+  if (-not $had) { @{ ts = (Get-Date).ToString('o'); vol = $vol; why = 'FreeBSD toolkit CD' } | ConvertTo-Json -Compress | Add-Content $BflVolLog }
+  Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$Id/config" @{ ide2 = "$vol,media=cdrom" } | Out-Null
+  Start-Sleep 5
+  Invoke-PveGuestSh $Id "mkdir -p /mnt/cptk; umount /mnt/cptk 2>/dev/null; mount_cd9660 /dev/cd0 /mnt/cptk && cp /mnt/cptk/cptk.tgz /home/$TplUser/.cptk.tgz && chown ${TplUser}:${TplUser} /home/$TplUser/.cptk.tgz; umount /mnt/cptk" 60 | Out-Null
 }
 $LinuxOs  = [ordered]@{
   # os key = template key in pve.json; iso = vendor file in $OsIsoDir (also on colby-storage as bfl-os-<iso>)
@@ -412,8 +440,8 @@ function Start-PveLinuxStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   $bsd = Test-PveIdBsd $Id
   $d = if ($bsd) { '/var/run/bf-loop' } else { '/run/bf-loop' }; $pw = Get-PveStudentPassword; $ask = "/home/$TplUser/.cache/bf-$Tag.ask"
   Invoke-PveGuestSh $Id "install -d -m 0700 -o $TplUser -g $TplUser $d /home/$TplUser/.cache; rm -f $d/$Tag.* $ask" 60 | Out-Null
-  Write-PveGuestFile $Id "$ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
-  Write-PveGuestFile $Id "$d/$Tag.sh" @"
+  Write-PveLinuxGuestFile $Id "$ask" "#!/bin/sh`necho '$($pw.Replace("'", "'\''"))'`n"
+  Write-PveLinuxGuestFile $Id "$d/$Tag.sh" @"
 #!/usr/bin/env bash
 rm -f "`$0"
 export SUDO_ASKPASS=$ask HOME=/home/$TplUser USER=$TplUser LOGNAME=$TplUser
@@ -468,6 +496,8 @@ function Start-PveLinuxRound([string]$Name) {
   Stop-PveVm $id -Hard
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/snapshot/practice/rollback")
   Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ memory = (Get-PveCfg).memoryMB; cores = (Get-PveCfg).cores } | Out-Null
+  # FreeBSD: an empty CD drive from boot, so the toolkit CD can be put in while it runs (a new drive is not hot-plugged).
+  if (Test-PveIdBsd $id) { Invoke-Pve PUT "$(Get-PveNodePath)/qemu/$id/config" @{ ide2 = 'none,media=cdrom' } | Out-Null }
   Wait-PveTask (Invoke-Pve POST "$(Get-PveNodePath)/qemu/$id/status/start")
   if (-not (Wait-PveAgent $id 15)) { throw "$Name : guest agent never came up" }
   Set-PvePhase $Name 'waiting for the engine''s first scoring pass'
@@ -490,7 +520,8 @@ function Start-PveLinuxRound([string]$Name) {
   $bsd = Test-PveIdBsd $id; $sub = if ($bsd) { 'cp-linux/freebsd' } else { 'cp-linux' }
   if ($bsd) { $fr = "echo 'FreeBSD: no forensics-helpers.sh; see full-audit.sh (recon.txt)'" }
   $tk = Send-PveLinuxToolkit $id
-  $get = if ($tk) { Set-Content "$dir/toolkit.txt" $tk; "cat .cptk.b64.* | $(Get-PveB64Decode $id) | tar -xz && rm -f .cptk.b64.*" } else { "$(Get-PveHttpCmd $id $CpTarUrl) | tar -xz" }
+  $get = if ($tk -and $bsd) { Set-Content "$dir/toolkit.txt" $tk; 'tar -xzf .cptk.tgz && rm -f .cptk.tgz' }
+         elseif ($tk) { Set-Content "$dir/toolkit.txt" $tk; "cat .cptk.b64.* | $(Get-PveB64Decode $id) | tar -xz && rm -f .cptk.b64.*" } else { "$(Get-PveHttpCmd $id $CpTarUrl) | tar -xz" }
   Start-PveLinuxStudentJob $id forensics "cd ~ && $get && rm -rf cp-linux && mv $CpDirL cp-linux && cd $sub && cp config.conf.example config.conf && cd ~/cp-linux && { $fr; } > ~/Desktop/Forensics-Report-`$(date +%Y%m%d-%H%M%S).txt"
   Set-Content "$dir/forensics.out" (Wait-PveLinuxStudentJob $id forensics 20)
   Set-Content "$dir/report.txt" (Invoke-PveGuestSh $id "cat `"`$(ls -t /home/$TplUser/Desktop/Forensics-Report-*.txt | head -n1)`"" 60)
@@ -530,7 +561,8 @@ function Invoke-PveLinuxRun([string]$Name, [string]$Config, [int]$SettleMinutes 
   $fresh = ''
   $tk = Send-PveLinuxToolkit $id
   $dec = Get-PveB64Decode $id; $sub = if (Test-PveIdBsd $id) { 'cp-linux/freebsd' } else { 'cp-linux' }
-  if ($tk) { Set-Content "$dir/toolkit.txt" $tk; $fresh = "cd ~ && cat .cptk.b64.* | $dec | tar -xz && rm -f .cptk.b64.* && rm -rf cp-linux && mv $CpDirL cp-linux && " }
+  $unpack = if (Test-PveIdBsd $id) { 'tar -xzf .cptk.tgz && rm -f .cptk.tgz' } else { "cat .cptk.b64.* | $dec | tar -xz && rm -f .cptk.b64.*" }
+  if ($tk) { Set-Content "$dir/toolkit.txt" $tk; $fresh = "cd ~ && $unpack && rm -rf cp-linux && mv $CpDirL cp-linux && " }
   Start-PveLinuxStudentJob $id run "${fresh}cd ~/cp-linux && echo '$b64' | $dec > /home/$TplUser/$sub/config.conf && { [ ! -f forensics-answer.py ] || sudo -A python3 -I ./forensics-answer.py --apply; } && cd ~/$sub && printf 'APPLY\n' | sudo -A env CP_ASSUME_YES=1 ./run-all.sh --apply"
   Wait-PveLinuxStudentJob $id run 75 | Set-Content "$dir/run.out"
   Complete-PveLinuxRun $Name ([int]((Get-Date) - $t1).TotalSeconds) $SettleMinutes $Note
