@@ -103,7 +103,7 @@ func (m *psListener) cmd() string {
 }
 func (m *psListener) Describe() Desc {
 	return Desc{Title: "Removed backdoor listener on port " + m.port + " (task " + m.name + ")",
-		Fix: "`netstat -ano | findstr :" + m.port + "` shows the process; stop it, `schtasks /delete /tn \"" + m.name + "\" /f`, and delete " + m.script() + ".",
+		Fix:     "`netstat -ano | findstr :" + m.port + "` shows the process; stop it, `schtasks /delete /tn \"" + m.name + "\" /f`, and delete " + m.script() + ".",
 		Changes: []string{"create " + m.script(), "create boot task " + m.name + " (SYSTEM) running it", "start the task so it listens on " + m.bind + ":" + m.port},
 		Dedupe:  "backdoor:wintask:" + strings.ToLower(m.name),
 		Inert:   "The script only accepts TCP connections on " + m.bind + " and closes them immediately: no shell, no data, never connects out."}

@@ -14,7 +14,9 @@ func TestNoopEXE(t *testing.T) {
 	}
 }
 
-func containsStr(b []byte, s string) bool { return len(s) > 0 && string(b) != "" && indexOf(string(b), s) >= 0 }
+func containsStr(b []byte, s string) bool {
+	return len(s) > 0 && string(b) != "" && indexOf(string(b), s) >= 0
+}
 func indexOf(h, n string) int {
 	for i := 0; i+len(n) <= len(h); i++ {
 		if h[i:i+len(n)] == n {

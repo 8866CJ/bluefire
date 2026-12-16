@@ -348,7 +348,7 @@ type slowMod struct {
 	d   time.Duration
 }
 
-func (m slowMod) Describe() check.Desc  { return check.Desc{Title: "slow"} }
+func (m slowMod) Describe() check.Desc    { return check.Desc{Title: "slow"} }
 func (m slowMod) Inject(*check.Ctx) error { return nil }
 func (m slowMod) Revert(*check.Ctx) error { return nil }
 func (m slowMod) Check(*check.Ctx) (check.State, string) {
@@ -432,7 +432,7 @@ func TestTimeLimitFreezesScore(t *testing.T) {
 	clk.step(2 * time.Minute) // 29 min left
 	e.Tick()
 	clk.step(time.Minute)
-	e.Tick() // still 28 left: no repeat
+	e.Tick()                   // still 28 left: no repeat
 	clk.step(23 * time.Minute) // 5 min left
 	e.Tick()
 	clk.step(time.Minute)

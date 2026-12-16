@@ -28,15 +28,15 @@ type Report struct {
 	TimeLimit int       `json:"time_limit"` // minutes, 0 = none
 	Seq       int       `json:"seq"`
 	Totals
-	Gained  []Line  `json:"gained"`
-	Lost    []Line  `json:"lost"` // active penalties and fines
-	Flags   []Flag  `json:"flags"`
-	History []Point `json:"history"`
-	Port    int     `json:"port"`
-	Board   string  `json:"board,omitempty"`   // scoreboard status line
-	Waiting bool    `json:"waiting,omitempty"` // start_button image whose round has not started
-	TeamMode string `json:"team_mode,omitempty"` // off | optional | required
-	TimeUp  bool    `json:"time_up,omitempty"` // time_limit reached: the score is final
+	Gained   []Line  `json:"gained"`
+	Lost     []Line  `json:"lost"` // active penalties and fines
+	Flags    []Flag  `json:"flags"`
+	History  []Point `json:"history"`
+	Port     int     `json:"port"`
+	Board    string  `json:"board,omitempty"`     // scoreboard status line
+	Waiting  bool    `json:"waiting,omitempty"`   // start_button image whose round has not started
+	TeamMode string  `json:"team_mode,omitempty"` // off | optional | required
+	TimeUp   bool    `json:"time_up,omitempty"`   // time_limit reached: the score is final
 	// Debug data: never rendered in the competitor report.
 	Awards []Award `json:"-"`
 	Events []Event `json:"-"`
