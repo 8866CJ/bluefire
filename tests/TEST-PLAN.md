@@ -149,3 +149,7 @@ three scenarios, engine tests for tamper, time limit, clock, ordering fines,
 
 Recorded in `tests/FINDINGS.md`. A failing invariant is never fixed in this
 branch: the test is skipped with a reason that links to the finding.
+
+## 7. How to run this plan
+
+`go test ./tests/...` (fakes only, about 70 s). Requirement ids (BF-C1, BF-S2, ...) appear in test names and comments in `tests/invariants/`. `BF_STRICT=1` shows known bugs (`FINDINGS.md`) as failures. Mutation: `tests/mutation/gomutate`; scores and how to read them: `MUTATION.md` and `docs/TESTING.md`.
