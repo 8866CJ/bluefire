@@ -20,7 +20,7 @@ function Get-PveCfg {
   # pve.json: node, storage (VM disks), isoStorage, pool, templates {win11, ws2022}, memoryMB, cores
   # (Get-PveInfo lists what the cluster has). The host and token come from environment variables.
   if (-not $script:PveCfg) {
-    $f = Join-Path $PveDir 'pve.json'; if (-not (Test-Path $f)) { throw "create $f first (PVE.md)" }
+    $f = Join-Path $PveDir 'pve.json'; if (-not (Test-Path $f)) { throw "create $f first: copy pve.example.json and fill it in (lab/proxmox/RUNBOOK.md)" }
     $script:PveCfg = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable
   }
   $script:PveCfg

@@ -13,6 +13,10 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 ## 2026-12-16
 
+**Untracked pve.json (Ian's decision)**
+
+- `lab/proxmox/pve.json` is no longer tracked: each pipeline host keeps its own copy, made from `pve.example.json` (Windows) or `pve-linux.example.json` (Linux/FreeBSD). Copy your `pve.json` aside before pulling this, and put it back afterwards. pve.ps1 says what to do when the file is missing.
+
 PR #6 (Linux pipeline) was merged on 2026-12-15; its commits carry dates on both days.
 
 **Windows host and runbook (PRs #8 and #9, merged later the same day)**
