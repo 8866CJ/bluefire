@@ -442,6 +442,7 @@ function Start-PveLinuxStudentJob([int]$Id, [string]$Tag, [string]$Script) {
   Write-PveLinuxGuestFile $Id "$d/$Tag.sh" @"
 #!/usr/bin/env bash
 rm -f "`$0"
+echo $Tag >$d/step
 export SUDO_ASKPASS=$ask HOME=/home/$TplUser USER=$TplUser LOGNAME=$TplUser
 cd ~
 {
@@ -449,6 +450,7 @@ $Script
 } >$d/$Tag.out 2>&1
 rm -f $ask
 echo done >$d/$Tag.done
+rm -f $d/step
 "@
   if ($bsd) {
     Invoke-PveGuestSh $Id "chown ${TplUser}:${TplUser} $d/$Tag.sh $ask; chmod 0700 $d/$Tag.sh $ask; daemon -f -u $TplUser -p $d/$Tag.pid /usr/local/bin/bash $d/$Tag.sh" 60 | Out-Null
@@ -467,7 +469,7 @@ function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
     if ($s -eq 'gone') { if (++$gone -ge 2) { Write-Warning "$Tag : the job ended without finishing; collecting what it left"; break } } else { $gone = 0 }
     if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15
   }
-  Invoke-PveGuestSh $Id "cat $d/$Tag.out 2>/dev/null; rm -f $d/$Tag.*" 120
+  Invoke-PveGuestSh $Id "cat $d/$Tag.out 2>/dev/null; rm -f $d/$Tag.* $d/step" 120
 }
 
 $ForensicsSectionsL = 'questions', 'users', 'logins', 'ports', 'proc', 'history', 'trash', 'os'

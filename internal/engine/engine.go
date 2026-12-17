@@ -29,6 +29,7 @@ type Paths struct {
 	State  string
 	Anchor string // small sealed file next to the engine: proves a state file once existed
 	Report string // ScoreReport.html
+	Status string // status.json: answer-free progress for a lab monitor (status.go)
 }
 
 func DefaultPaths(goos string) Paths {
@@ -41,7 +42,8 @@ func DefaultPaths(goos string) Paths {
 
 func PathsIn(dir, data, exe string) Paths {
 	return Paths{Dir: dir, Data: data, Engine: filepath.Join(dir, exe), Bundle: filepath.Join(dir, "image.dat"),
-		ID: filepath.Join(data, "id"), State: filepath.Join(data, "state.dat"), Anchor: filepath.Join(dir, "image.idx"), Report: filepath.Join(dir, "ScoreReport.html")}
+		ID: filepath.Join(data, "id"), State: filepath.Join(data, "state.dat"), Anchor: filepath.Join(dir, "image.idx"), Report: filepath.Join(dir, "ScoreReport.html"),
+		Status: filepath.Join(data, StatusName)}
 }
 
 // Clock abstracts time so tamper detection can be tested.
@@ -320,6 +322,9 @@ func (e *Engine) Tick() *Report {
 	e.last.Store(r)
 	if err := writeAtomic(e.Paths.Report, []byte(r.HTML(false)), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, "bluefire-engine: writing report:", err)
+	}
+	if e.Paths.Status != "" {
+		writeAtomic(e.Paths.Status, r.StatusJSON(), 0o644) // best effort: only the lab dashboard reads it
 	}
 	if e.Notify != nil {
 		for _, n := range e.limitNotes(tot) {
