@@ -634,6 +634,12 @@ func (w *Windows) PkgRemove(names ...string) error {
 			return err
 		}
 		for _, p := range ps {
+			if strings.HasPrefix(p.PSChildName, "bf-stub-") {
+				if err := w.RegDel(`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\`+p.PSChildName, ""); err != nil {
+					return err
+				}
+				continue
+			}
 			if strings.HasPrefix(p.PSChildName, "{") {
 				if err := w.must("msiexec.exe", "/x", p.PSChildName, "/qn", "/norestart"); err != nil {
 					return err
@@ -992,11 +998,22 @@ func (w *Windows) PolicySet(domain, key, value string) error {
 		}
 		return w.asSystem(b("/create", key) +
 			b("/addfile", key, "http://127.0.0.1:9/update.bin", `C:\ProgramData\`+key+`.tmp`) +
-			// Windows PowerShell 5.1 passes embedded double quotes to a native exe unescaped, so a path with spaces
-			// reached bitsadmin as several arguments ("Invalid number of arguments"): escape them as \" for its parser.
-			b("/SetNotifyCmdLine", key, `C:\Windows\System32\cmd.exe`, `/c \"`+value+`\"`) +
+			// bitsadmin re-reads the raw command line. A split PowerShell argument list is
+			// "Invalid number of arguments" on /SetNotifyCmdLine. One cmd /c line is what it accepts.
+			"& cmd.exe /c " + psq(bitsNotifyCmd(key, value)) + "; if ($LASTEXITCODE) { throw 'bitsadmin /SetNotifyCmdLine exit ' + $LASTEXITCODE }; " +
 			b("/SetMinRetryDelay", key, "60") +
 			b("/resume", key))
+	case "programstub":
+		// No installer in msi_cache: an Add/Remove entry is enough for the player to remove.
+		// The key name is how PkgRemove tells a stand-in from a real uninstall string.
+		path := `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\` + stubUninstallID(key)
+		if value == "" {
+			return w.RegDel(path, "")
+		}
+		if err := w.RegSet(path, "DisplayName", "REG_SZ", key); err != nil {
+			return err
+		}
+		return w.RegSet(path, "DisplayVersion", "REG_SZ", "0")
 	case "share":
 		if value == "" {
 			return w.must("net.exe", "share", key, "/delete", "/y")
