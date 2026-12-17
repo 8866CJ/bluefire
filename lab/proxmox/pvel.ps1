@@ -526,16 +526,16 @@ function Start-PveLinuxRound([string]$Name) {
   Set-Content "$dir/forensics.out" (Wait-PveLinuxStudentJob $id forensics 20)
   Set-Content "$dir/report.txt" (Invoke-PveGuestSh $id "cat `"`$(ls -t /home/$TplUser/Desktop/Forensics-Report-*.txt | head -n1)`"" 60)
   Start-PveLinuxStudentJob $id audit "cd ~/$sub && sudo -A ./run-all.sh --audit"
-  Set-Content "$dir/audit.out" (Wait-PveLinuxStudentJob $id audit 20)
+  Set-Content "$dir/audit.out" (Wait-PveLinuxStudentJob $id audit 90)
   Set-Content "$dir/audit.txt" (Invoke-PveGuestSh $id 'cat "$(ls -t /root/cp-log-*.txt | head -n1)"' 60)
   # recon.sh (read-only, what the author changed), when the toolkit version has it.
   if ($bsd) {
     Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux/freebsd && sudo -A ./full-audit.sh --no-net'
-    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 40)
+    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 120)
     Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-full-audit-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
   } else {
-    Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux && if [ -x recon.sh ]; then sudo -A ./recon.sh; else echo "no recon.sh in this toolkit"; fi'
-    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 30)
+    Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux && if [ -x recon.sh ]; then sudo -A ./recon.sh --deep; else echo "no recon.sh in this toolkit"; fi'
+    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 120)
     Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-recon-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
   }
   @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); auditSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir/round.json"

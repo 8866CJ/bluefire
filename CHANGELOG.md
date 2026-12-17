@@ -18,6 +18,7 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 - A Linux practice build stops PackageKit for that boot and waits up to 120 seconds for the dpkg lock, so a package install during the build is not failed by a lock the desktop still holds.
 - Creating a user whose group the OS already ships uses that group instead of asking useradd to create it again.
+- A practice round runs the full audit and waits for it: Windows runs Full-Audit.ps1, Linux runs `recon.sh --deep`, FreeBSD runs `full-audit.sh`, each allowed up to two hours. The short audit was finishing a round in well under half an hour.
 
 ## 2026-12-16
 
