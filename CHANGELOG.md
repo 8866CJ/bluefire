@@ -19,6 +19,10 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 ## 2026-12-16
 
+**Answer key after the round**
+
+- Practice builds no longer write `coach-keys/` before a round. After the score is recorded, the host ends the round on the image and saves the key from `/review/key`.
+
 **Untracked pve.json (Ian's decision)**
 
 - `lab/proxmox/pve.json` is no longer tracked: each pipeline host keeps its own copy, made from `pve.example.json` (Windows) or `pve-linux.example.json` (Linux/FreeBSD). Copy your `pve.json` aside before pulling this, and put it back afterwards. pve.ps1 says what to do when the file is missing.
