@@ -195,7 +195,7 @@ function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes, [switch]$Soft
     }
     Start-Sleep 15
   }
-  Invoke-PveGuest $Id "if (Test-Path $d\$Tag.out) { Get-Content $d\$Tag.out -Raw -Encoding utf8 }; try { Remove-Item $d\$Tag.*, $d\step -Force } catch { }" 120
+  Invoke-PveGuest $Id "if (Test-Path $d\$Tag.out) { Get-Content $d\$Tag.out -Raw -Encoding utf8 }; Remove-Item $d\$Tag.*, $d\step -Force -ErrorAction SilentlyContinue; exit 0" 120
 }
 
 # ---------- templates: fresh unattended installs on the cluster (lab/fast's method; same answer file + setup as the VMware ones) ----------

@@ -16,6 +16,8 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 
 ## 2026-12-17
 
+- Collecting a finished Windows guest job no longer fails when the job has already deleted its step file. That error was aborting every paste 1 right after the forensics report.
+
 - Practice rounds have a set length: `roundMinutes` in `pve.json`, 150 by default (a real round is 240; 0 keeps each scenario's own limit). Builds write it into the image as `time_limit`, and every host step (forensics, audit, recon, the hardening run, settling) waits only for what is left of the engine's clock instead of its own fixed timeout. At the limit the engine freezes the score; the host collects what is there and records it, with `timeLimit` and `timeUp` in `results.ndjson`.
 - A Linux practice build stops PackageKit for that boot and waits up to 120 seconds for the dpkg lock, so a package install during the build is not failed by a lock the desktop still holds.
 - Creating a user whose group the OS already ships uses that group instead of asking useradd to create it again.
