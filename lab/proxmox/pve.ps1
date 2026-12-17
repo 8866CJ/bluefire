@@ -436,11 +436,18 @@ function Start-PveRound([string]$Name) {
     }
   }
   Set-Content "$dir\report.txt" $rep
+  # The forensics report is not the audit. Full-Audit walks the image and writes the P1/P2/P3 list; it takes as long as the image needs.
+  Set-PvePhase $Name 'paste 1: Full-Audit (every persistence place, account, and policy)'
+  Start-PveStudentJob $id audit "cd `$HOME\Desktop\$CpDir; powershell -ExecutionPolicy Bypass -File .\Full-Audit.ps1"
+  Set-Content "$dir\audit.out" (Wait-PveStudentJob $id audit 120)
+  $aud = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Full-Audit-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 120
+  Set-Content "$dir\audit.txt" $aud
   @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir\round.json"
   $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + report ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
   "README: $dir\readme.txt"
   "Report: $dir\report.txt"
-  "Next: write the config from those two files, then  Invoke-PveRun $Name <config.psd1>"
+  "Audit:  $dir\audit.txt"
+  "Next: write the config from the README, the forensics report, and audit.txt, then  Invoke-PveRun $Name <config.psd1>"
 }
 
 function Get-PveMisses([string]$DebugHtml) {

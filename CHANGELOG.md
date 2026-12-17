@@ -12,6 +12,10 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 - (pending) `blind-1`, internal/host: a new `xattr` policy store (extended attributes) on Linux and FreeBSD; on Windows a `dcsync` store (replication rights on the domain, for DCSync), a `gpobump` step that makes a domain policy apply a changed Registry.pol, and hidden logon tasks whose action is a COM handler. The fake hosts learned the matching files, services and commands (logger, ss, last, sockstat, newaliases). Part of `0b48042`.
 - The `blind-1` scenarios are for blind testing: the hosts running them must not read their yaml. Do not copy `scenarios/*-hard.yaml` from this branch onto a practice VM.
 
+## 2026-12-17
+
+- A practice round runs the full audit and waits for it: Windows runs Full-Audit.ps1, Linux runs `recon.sh --deep`, FreeBSD runs `full-audit.sh`, each allowed up to two hours. The short audit was finishing a round in well under half an hour.
+
 ## 2026-12-16
 
 **Untracked pve.json (Ian's decision)**
