@@ -8,6 +8,7 @@
   "memoryMB": 6144,
   "cores": 4,
   "runningLimit": 3,
+  "roundMinutes": 150,
   "cpBranch": "",
   "cpBranchBsd": ""
 }

@@ -50,6 +50,11 @@ depends on a chat feature or a particular AI product.
 - Limits are enforced by a hookscript on the cluster (`colby-limits`) that the API token cannot read. `pve.json`
   mirrors them (`diskLimitGB`, `coreLimit`, `ramLimitGB`, `runningLimit`) so the scripts stop before the cluster does.
 - Windows cycle: 2 Server + 1 Windows 11, then 2 Windows 11 + 1 Server. Linux: one VM per distro.
+- Round length: `roundMinutes` in `pve.json` (150 when left out; 0 keeps each scenario's own `time_limit`). Every
+  image is built with `time_limit` = `roundMinutes`, so changing it affects VMs built afterwards, not ones already built.
+  During a round each host step (forensics, audit, recon, the run, settling) waits only for what is left of the
+  engine's clock. When the clock runs out the engine freezes the score, the host collects what the step wrote and goes
+  straight to scoring: no CP-Run or run-all.sh after the time is up. `results.ndjson` records `timeLimit` and `timeUp`.
 - A shut-down VM is not "running" but still counts against the declared-disk cap: `Remove-PveVm` each VM as soon as its round is logged.
 - **Never touch anything outside these two pools.** Never delete a VM, ISO or volume you did not create.
   `Remove-PveVm <name>` deletes by practice-VM name; check the name first.

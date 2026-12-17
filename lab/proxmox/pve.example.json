@@ -12,5 +12,6 @@
   "diskLimitGB": 500,
   "coreLimit": 18,
   "ramLimitGB": 48,
-  "runningLimit": 3
+  "runningLimit": 3,
+  "roundMinutes": 150
 }

@@ -25,6 +25,33 @@ function Get-PveCfg {
   }
   $script:PveCfg
 }
+
+# ---------- round length: pve.json roundMinutes ----------
+# Every practice image is built with time_limit = roundMinutes (150 when pve.json leaves it out; 0 keeps each
+# scenario's own time_limit). The round then runs on the engine's clock: each host step waits for what is left of it,
+# and when the time runs out the engine freezes the score as a real competition does.
+function Get-PveRoundMinutes { $c = Get-PveCfg; if ($null -ne $c['roundMinutes']) { [int]$c['roundMinutes'] } else { 150 } }
+function Set-PveScenarioTimeLimit([string]$Yaml) {
+  $m = Get-PveRoundMinutes; if ($m -le 0) { return $Yaml }
+  $flow = '(?m)^engine:[ \t]*\{[^}\r\n]*'
+  if ($Yaml -match "$flow\btime_limit:") { return $Yaml -replace "($flow\btime_limit:[ \t]*)\d+", "`${1}$m" }
+  if ($Yaml -match '(?m)^engine:[ \t]*\{[ \t]*\}') { return $Yaml -replace '(?m)^engine:[ \t]*\{[ \t]*\}', "engine: {time_limit: $m}" }
+  if ($Yaml -match '(?m)^engine:[ \t]*\{') { return $Yaml -replace '(?m)^engine:[ \t]*\{[ \t]*', "engine: {time_limit: $m, " }
+  if ($Yaml -match '(?m)^engine:[ \t]*\r?$') {   # block style
+    if ($Yaml -match '(?m)^[ \t]+time_limit:[ \t]*\d+') { return $Yaml -replace '(?m)^([ \t]+time_limit:[ \t]*)\d+', "`${1}$m" }
+    return $Yaml -replace '(?m)^engine:[ \t]*(\r?)$', "engine:`$1`n  time_limit: $m"
+  }
+  "$($Yaml.TrimEnd())`nengine: {time_limit: $m}`n"
+}
+function Get-PveRoundDeadline($Rep) {   # when the engine's clock runs out, from /api/report; $null = the image has no time_limit
+  if (-not $Rep -or -not $Rep.time_limit) { return $null }
+  (Get-Date).AddSeconds([int]$Rep.time_limit * 60 - [int64]$Rep.elapsed)
+}
+function Get-PveStepMinutes($Deadline, [int]$Fallback) {   # a step's wait: what is left of the round, or its old fixed cap without a limit
+  if (-not $Deadline) { return $Fallback }
+  [Math]::Max(0, [int][Math]::Ceiling(([datetime]$Deadline - (Get-Date)).TotalMinutes))
+}
+function Test-PveTimeUp($Deadline) { [bool]($Deadline -and (Get-Date) -ge [datetime]$Deadline) }
 function Get-PveEnv([string]$N) {   # setx values reach new shells only: also read the user scope directly (Windows)
   $v = [Environment]::GetEnvironmentVariable($N); if (-not $v -and $IsWindows) { $v = [Environment]::GetEnvironmentVariable($N, 'User') }; $v
 }
@@ -151,7 +178,8 @@ if (`$ddc) { Set-ItemProperty `$lsa DisableDomainCreds `$ddc }
 if (`$failed) { throw `"schtasks /run: `$r`" }
 "@ | Out-Null
 }
-function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
+function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes, [switch]$Soft) {
+  # -Soft: $Minutes is what is left of the round. Running out is the round ending, not an error: collect what is there.
   $d = 'C:\Windows\Temp\bf-loop'; $end = (Get-Date).AddMinutes($Minutes)
   # The agent can stop answering for minutes while CP-Run works the guest hard: that is "not done yet", not a failure.
   # 'gone': no .done and no process runs the job's script (its wrapper was killed): stop waiting after two such checks.
@@ -161,7 +189,11 @@ function Wait-PveStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
     $s = $(try { Invoke-PveGuest $Id $probe 60 } catch { 'busy' })
     if ($s -eq 'True') { break }
     if ($s -eq 'gone') { if (++$gone -ge 2) { Write-Warning "$Tag : the job's wrapper is gone without finishing; collecting what it left"; break } } else { $gone = 0 }
-    if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15
+    if ((Get-Date) -gt $end) {
+      if ($Soft) { Write-Warning "$Tag : the round's time ran out while it was still running; collecting what it wrote"; break }
+      throw "$Tag still running after $Minutes min"
+    }
+    Start-Sleep 15
   }
   Invoke-PveGuest $Id "if (Test-Path $d\$Tag.out) { Get-Content $d\$Tag.out -Raw -Encoding utf8 }; try { Remove-Item $d\$Tag.*, $d\step -Force } catch { }" 120
 }
@@ -243,7 +275,7 @@ function Get-PveToolsIso {
 
 function New-PveScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
   # Scenario CD (scenario with login = student, seed, coach passphrase, hostname) + answer key. Returns @{ vol; pass }.
-  $yaml = (Get-Content "$RepoDir\scenarios\$Scenario.yaml" -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
+  $yaml = Set-PveScenarioTimeLimit ((Get-Content "$RepoDir\scenarios\$Scenario.yaml" -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}")
   $tmp = Join-Path ([IO.Path]::GetTempPath()) "bf-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   Set-Content "$tmp\scenario.yaml" $yaml -NoNewline
   $bf = $BfExe; $scn = Join-Path $tmp 'scenario.yaml'   # native exe: no backslash paths
@@ -422,30 +454,40 @@ function Start-PveRound([string]$Name) {
   $html = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\README.html | Select-Object -First 1).FullName -Raw -Encoding utf8' 60
   Set-Content "$dir\readme.html" $html
   Set-Content "$dir\readme.txt" ([Net.WebUtility]::HtmlDecode(($html -replace '(?s)<(script|style).*?</\1>', '' -replace '<(br|/p|/li|/h\d|/tr|/div)[^>]*>', "`n" -replace '<li[^>]*>', '  - ' -replace '<[^>]+>', '' -replace '(\r?\n\s*){3,}', "`n`n")).Trim())
+  # The engine's clock (time_limit, set from roundMinutes at build) bounds every step from here on.
+  $dl = Get-PveRoundDeadline $(try { Get-PveReport $id } catch { $null }); $soft = $null -ne $dl
   Start-PveStudentJob $id forensics "cd `$HOME\Desktop; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iwr $CpZip -OutFile cp.zip -UseBasicParsing; Expand-Archive cp.zip . -Force; cd $CpDir; powershell -ExecutionPolicy Bypass -File .\Forensics-Report.ps1"
-  $out = Wait-PveStudentJob $id forensics 40   # 40: a busy shared node (I/O-heavy rounds next door) took over 20 min
+  $out = Wait-PveStudentJob $id forensics (Get-PveStepMinutes $dl 40) -Soft:$soft   # 40 without a limit: a busy shared node took over 20 min
   Set-Content "$dir\forensics.out" $out
-  # The guest agent can drop out for a moment ("PID ... does not exist", "agent is not running") while the guest is
-  # still busy after the report: retry, so a blip does not leave the round without report.txt and round.json.
-  for ($try = 1; ; $try++) {
-    try {
-      $rep = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 60   # no notepad left (Win11's exits on its own) = failed last command = exit 1
-      break
-    } catch {
-      if ($try -ge 5) { throw }
-      Write-Host "$Name : fetching the report failed ($($_.Exception.Message.Trim())), retry $try of 4 in 20 s"
-      Start-Sleep 20
+  $timeUp = Test-PveTimeUp $dl
+  if (-not $timeUp) {
+    # The guest agent can drop out for a moment ("PID ... does not exist", "agent is not running") while the guest is
+    # still busy after the report: retry, so a blip does not leave the round without report.txt and round.json.
+    for ($try = 1; ; $try++) {
+      try {
+        $rep = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Forensics-Report-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 60   # no notepad left (Win11's exits on its own) = failed last command = exit 1
+        break
+      } catch {
+        if ($try -ge 5) { throw }
+        Write-Host "$Name : fetching the report failed ($($_.Exception.Message.Trim())), retry $try of 4 in 20 s"
+        Start-Sleep 20
+      }
     }
+    Set-Content "$dir\report.txt" $rep
+    # The forensics report is not the audit. Full-Audit walks the image and writes the P1/P2/P3 list; it takes as long as the image needs.
+    Set-PvePhase $Name 'paste 1: Full-Audit (every persistence place, account, and policy)'
+    Start-PveStudentJob $id audit "cd `$HOME\Desktop\$CpDir; powershell -ExecutionPolicy Bypass -File .\Full-Audit.ps1"
+    Set-Content "$dir\audit.out" (Wait-PveStudentJob $id audit (Get-PveStepMinutes $dl 120) -Soft:$soft)
+    $aud = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Full-Audit-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 120
+    Set-Content "$dir\audit.txt" $aud
+    $timeUp = Test-PveTimeUp $dl
   }
-  Set-Content "$dir\report.txt" $rep
-  # The forensics report is not the audit. Full-Audit walks the image and writes the P1/P2/P3 list; it takes as long as the image needs.
-  Set-PvePhase $Name 'paste 1: Full-Audit (every persistence place, account, and policy)'
-  Start-PveStudentJob $id audit "cd `$HOME\Desktop\$CpDir; powershell -ExecutionPolicy Bypass -File .\Full-Audit.ps1"
-  Set-Content "$dir\audit.out" (Wait-PveStudentJob $id audit 120)
-  $aud = Invoke-PveGuest $id 'Get-Content (Get-ChildItem C:\Users\*\Desktop\Full-Audit-*.txt | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw -Encoding utf8; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0' 120
-  Set-Content "$dir\audit.txt" $aud
-  @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir\round.json"
-  $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + report ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
+  @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); forensicsSec = [int]((Get-Date) - $t0).TotalSeconds
+     deadline = $(if ($dl) { $dl.ToString('o') }); timeUp = $timeUp } | ConvertTo-Json | Set-Content "$dir\round.json"
+  $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phaseAt = (Get-Date).ToString('o')
+  $v.phase = if ($timeUp) { 'round time ran out during paste 1: Complete-PveRun records the score' } else { 'waiting for the config (README + report ready)' }; Save-PveVm $v
+  if ($timeUp) { "$Name : the round's time ran out during paste 1. Record the score with  Complete-PveRun $Name"; return }
+  if ($dl) { "Time left: $(Get-PveStepMinutes $dl 0) min (the engine freezes the score at $($dl.ToString('HH:mm')))" }
   "README: $dir\readme.txt"
   "Report: $dir\report.txt"
   "Audit:  $dir\audit.txt"
@@ -465,10 +507,12 @@ function Invoke-PveRun([string]$Name, [string]$Config, [int]$SettleMinutes = 6, 
   $v = Get-PveVm $Name; $id = $v.vmid; $dir = $v.round; $rj = Get-Content "$dir\round.json" -Raw | ConvertFrom-Json
   $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $Config)))
   if ((Resolve-Path $Config).Path -ne [IO.Path]::GetFullPath("$dir/cp-config.psd1")) { Copy-Item $Config "$dir\cp-config.psd1" }
+  $dl = $rj.deadline
+  if (Test-PveTimeUp $dl) { Write-Warning "$Name : the round's time is up; recording the score without running CP-Run"; Complete-PveRun $Name 0 $SettleMinutes $Note; return }
   $t1 = Get-Date
   Set-PvePhase $Name 'CP-Run (paste 2)'
   Start-PveStudentJob $id run "cd `$HOME\Desktop\$CpDir; [IO.File]::WriteAllBytes(`"`$PWD\cp-config.psd1`",[Convert]::FromBase64String('$b64')); powershell -ExecutionPolicy Bypass -File .\CP-Run.ps1 -ForensicsDone"
-  Wait-PveStudentJob $id run 45 | Set-Content "$dir\run.out"
+  Wait-PveStudentJob $id run (Get-PveStepMinutes $dl 45) -Soft:($null -ne $dl) | Set-Content "$dir\run.out"
   $runSec = [int]((Get-Date) - $t1).TotalSeconds
   Complete-PveRun $Name $runSec $SettleMinutes $Note
 }
@@ -491,13 +535,14 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
 @(`$started | Where-Object { `$errs -notmatch ('===== ' + [regex]::Escape(`$_) + '\s+finished') }).Count
 "@
   $last = $null; $since = Get-Date; $hardEnd = (Get-Date).AddMinutes(45); $pending = 0
+  if ($rj.deadline -and ([datetime]$rj.deadline).AddMinutes(5) -lt $hardEnd) { $hardEnd = ([datetime]$rj.deadline).AddMinutes(5) }   # the score is final at the deadline
   do {
     Start-Sleep 30
     $rep = try { Get-PveReport $id } catch { $null }; if (-not $rep) { continue }
     $sig = "$($rep.points)/$($rep.penalties)"; if ($sig -ne $last) { $last = $sig; $since = Get-Date }
     $pending = try { [int](Invoke-PveGuest $id $pendingProbe 60 | Select-Object -Last 1) } catch { 0 }
     if ($pending) { $since = Get-Date; Set-PvePhase $Name "settling: $pending background window(s) still working (app updates, features, Defender scan)" }
-  } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
+  } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or $rep.time_up -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
   $rep | ConvertTo-Json -Depth 6 | Set-Content "$dir\score.json"
 
   # Run log [t] timings, CP-Errors, coach debug view (misses: diagnosis only, after the run).
@@ -519,6 +564,7 @@ function Complete-PveRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinutes = 
     score = $rep.points + $rep.penalties; points = $rep.points; penalties = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored
     pct = if ($rep.max) { [math]::Round(100 * ($rep.points + $rep.penalties) / $rep.max, 1) } else { 0 }
     roundSec = $rep.elapsed; forensicsSec = $rj.forensicsSec; runSec = $runSec; totalSec = [int]((Get-Date) - [datetime]$rj.started).TotalSeconds
+    timeLimit = $rep.time_limit; timeUp = [bool]$rep.time_up
     timings = $timings; misses = $misses; scriptsCommit = $commit; note = $Note; dir = $dir
   }
   $row | ConvertTo-Json -Compress -Depth 4 | Add-Content $Results

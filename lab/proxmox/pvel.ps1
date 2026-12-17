@@ -314,7 +314,7 @@ function Get-PveLinuxToolsIso([switch]$Bsd) {
 function New-PveLinuxScenarioIso([string]$Scenario, [int]$Seed, [string]$Name) {
   # bfl-scen-<name>.iso (label BFSCEN): scenario with you = student, meta.env, pass.txt.
   # The answer key stays on the image until Save-PveLinuxAnswerKey runs after the score. Returns @{ vol; pass }.
-  $yaml = (Get-Content (Get-PveScenarioFile $Scenario) -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}"
+  $yaml = Set-PveScenarioTimeLimit ((Get-Content (Get-PveScenarioFile $Scenario) -Raw) -replace '(?m)^you:.*$', "you: {name: $TplUser}")
   $tmp = Join-Path ([IO.Path]::GetTempPath()) "bfl-scen-$Name"; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $tmp | Out-Null
   $scn = Join-Path $tmp 'scenario.yaml'; Set-Content $scn $yaml -NoNewline
   & $BfExe validate $scn | Out-Null; if ($LASTEXITCODE) { throw "$Scenario does not validate" }
@@ -459,7 +459,8 @@ rm -f $d/step
   }
 }
 
-function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
+function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes, [switch]$Soft) {
+  # -Soft: $Minutes is what is left of the round. Running out is the round ending, not an error: collect what is there.
   $bsd = Test-PveIdBsd $Id
   $d = if ($bsd) { '/var/run/bf-loop' } else { '/run/bf-loop' }; $end = (Get-Date).AddMinutes($Minutes); $gone = 0
   $alive = if ($bsd) { "pgrep -qF $d/$Tag.pid" } else { "systemctl is-active -q bf-loop-$Tag" }
@@ -467,7 +468,11 @@ function Wait-PveLinuxStudentJob([int]$Id, [string]$Tag, [int]$Minutes) {
     $s = $(try { Invoke-PveGuestSh $Id "if [ -e $d/$Tag.done ]; then echo True; elif $alive; then echo False; else echo gone; fi" 60 } catch { 'busy' })
     if ($s -eq 'True') { break }
     if ($s -eq 'gone') { if (++$gone -ge 2) { Write-Warning "$Tag : the job ended without finishing; collecting what it left"; break } } else { $gone = 0 }
-    if ((Get-Date) -gt $end) { throw "$Tag still running after $Minutes min" }; Start-Sleep 15
+    if ((Get-Date) -gt $end) {
+      if ($Soft) { Write-Warning "$Tag : the round's time ran out while it was still running; collecting what it wrote"; break }
+      throw "$Tag still running after $Minutes min"
+    }
+    Start-Sleep 15
   }
   Invoke-PveGuestSh $Id "cat $d/$Tag.out 2>/dev/null; rm -f $d/$Tag.* $d/step" 120
 }
@@ -506,6 +511,8 @@ function Start-PveLinuxRound([string]$Name) {
   if (-not $r.ready) { throw "$Name : the engine was not ready after 20 min" }
   if ($r.gated -and -not $r.started) { Invoke-PveGuestSh $id "$(Get-PveHttpCmd $id http://127.0.0.1:8640/start 'team=') >/dev/null" 60 | Out-Null }
   $t0 = Get-Date
+  # The engine's clock (time_limit, set from roundMinutes at build) bounds every step from here on.
+  $dl = Get-PveRoundDeadline $(try { Get-PveLinuxReport $id } catch { $null }); $soft = $null -ne $dl
   $dir = Join-Path $Rounds ("$Name-{0:yyyyMMdd-HHmmss}" -f $t0); New-Item -ItemType Directory -Force $dir | Out-Null
   $html = Invoke-PveGuestSh $id "cat /home/$TplUser/Desktop/README.html" 60
   Set-Content "$dir/readme.html" $html
@@ -523,23 +530,32 @@ function Start-PveLinuxRound([string]$Name) {
   $get = if ($tk -and $bsd) { Set-Content "$dir/toolkit.txt" $tk; 'tar -xzf .cptk.tgz && rm -f .cptk.tgz' }
          elseif ($tk) { Set-Content "$dir/toolkit.txt" $tk; "cat .cptk.b64.* | $(Get-PveB64Decode $id) | tar -xz && rm -f .cptk.b64.*" } else { "$(Get-PveHttpCmd $id $CpTarUrl) | tar -xz" }
   Start-PveLinuxStudentJob $id forensics "cd ~ && $get && rm -rf cp-linux && mv $CpDirL cp-linux && cd $sub && cp config.conf.example config.conf && cd ~/cp-linux && { $fr; } > ~/Desktop/Forensics-Report-`$(date +%Y%m%d-%H%M%S).txt"
-  Set-Content "$dir/forensics.out" (Wait-PveLinuxStudentJob $id forensics 20)
-  Set-Content "$dir/report.txt" (Invoke-PveGuestSh $id "cat `"`$(ls -t /home/$TplUser/Desktop/Forensics-Report-*.txt | head -n1)`"" 60)
-  Start-PveLinuxStudentJob $id audit "cd ~/$sub && sudo -A ./run-all.sh --audit"
-  Set-Content "$dir/audit.out" (Wait-PveLinuxStudentJob $id audit 90)
-  Set-Content "$dir/audit.txt" (Invoke-PveGuestSh $id 'cat "$(ls -t /root/cp-log-*.txt | head -n1)"' 60)
+  Set-Content "$dir/forensics.out" (Wait-PveLinuxStudentJob $id forensics (Get-PveStepMinutes $dl 20) -Soft:$soft)
+  Set-Content "$dir/report.txt" (Invoke-PveGuestSh $id "f=`$(ls -t /home/$TplUser/Desktop/Forensics-Report-*.txt 2>/dev/null | head -n1); [ -n `"`$f`" ] && cat `"`$f`" || true" 60)
+  if (-not (Test-PveTimeUp $dl)) {
+    Start-PveLinuxStudentJob $id audit "cd ~/$sub && sudo -A ./run-all.sh --audit"
+    Set-Content "$dir/audit.out" (Wait-PveLinuxStudentJob $id audit (Get-PveStepMinutes $dl 90) -Soft:$soft)
+    Set-Content "$dir/audit.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-log-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
+  }
   # recon.sh (read-only, what the author changed), when the toolkit version has it.
-  if ($bsd) {
+  if (Test-PveTimeUp $dl) {
+    # the round's time ran out before recon: nothing more to run
+  } elseif ($bsd) {
     Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux/freebsd && sudo -A ./full-audit.sh --no-net'
-    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 120)
+    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon (Get-PveStepMinutes $dl 120) -Soft:$soft)
     Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-full-audit-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
   } else {
     Start-PveLinuxStudentJob $id recon 'cd ~/cp-linux && if [ -x recon.sh ]; then sudo -A ./recon.sh --deep; else echo "no recon.sh in this toolkit"; fi'
-    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon 120)
+    Set-Content "$dir/recon.out" (Wait-PveLinuxStudentJob $id recon (Get-PveStepMinutes $dl 120) -Soft:$soft)
     Set-Content "$dir/recon.txt" (Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-recon-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 60)
   }
-  @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); auditSec = [int]((Get-Date) - $t0).TotalSeconds } | ConvertTo-Json | Set-Content "$dir/round.json"
-  $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phase = 'waiting for the config (README + audit ready)'; $v.phaseAt = (Get-Date).ToString('o'); Save-PveVm $v
+  $timeUp = Test-PveTimeUp $dl
+  @{ name = $Name; vmid = $id; scenario = $v.scenario; seed = $v.seed; os = $v.os; started = $t0.ToString('o'); auditSec = [int]((Get-Date) - $t0).TotalSeconds
+     deadline = $(if ($dl) { $dl.ToString('o') }); timeUp = $timeUp } | ConvertTo-Json | Set-Content "$dir/round.json"
+  $v = Get-PveVm $Name; $v.status = 'playing'; $v.round = $dir; $v.phaseAt = (Get-Date).ToString('o')
+  $v.phase = if ($timeUp) { 'round time ran out during paste 1: Complete-PveLinuxRun records the score' } else { 'waiting for the config (README + audit ready)' }; Save-PveVm $v
+  if ($timeUp) { "$Name : the round's time ran out during paste 1. Record the score with  Complete-PveLinuxRun $Name"; return }
+  if ($dl) { "Time left: $(Get-PveStepMinutes $dl 0) min (the engine freezes the score at $($dl.ToString('HH:mm')))" }
   "README:    $dir/readme.txt"
   "Report:    $dir/report.txt"
   "Audit:     $dir/audit.txt"
@@ -550,9 +566,10 @@ function Start-PveLinuxRound([string]$Name) {
 function Invoke-PveLinuxRun([string]$Name, [string]$Config, [int]$SettleMinutes = 4, [string]$Note = '') {
   # Paste 2 as the student: write config.conf, then apply every module unattended (APPLY on stdin, CP_ASSUME_YES=1;
   # ENABLE_LOCKOUT/FORENSICS_DONE forced to yes, since no one is at a terminal). Then settle and collect.
-  $v = Get-PveVm $Name; $id = $v.vmid; $dir = $v.round
+  $v = Get-PveVm $Name; $id = $v.vmid; $dir = $v.round; $rj = Get-Content "$dir/round.json" -Raw | ConvertFrom-Json; $dl = $rj.deadline
   $cfg = (Get-Content $Config -Raw).TrimEnd() + "`n# unattended practice round`nENABLE_LOCKOUT=`"yes`"`nFORENSICS_DONE=`"yes`"`n"
   Set-Content "$dir/config.conf" $cfg -NoNewline
+  if (Test-PveTimeUp $dl) { Write-Warning "$Name : the round's time is up; recording the score without running run-all.sh"; Complete-PveLinuxRun $Name 0 $SettleMinutes $Note; return }
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cfg))
   $t1 = Get-Date
   Set-PvePhase $Name 'run-all.sh --apply (paste 2)'
@@ -564,7 +581,7 @@ function Invoke-PveLinuxRun([string]$Name, [string]$Config, [int]$SettleMinutes 
   $unpack = if (Test-PveIdBsd $id) { 'tar -xzf .cptk.tgz && rm -f .cptk.tgz' } else { "cat .cptk.b64.* | $dec | tar -xz && rm -f .cptk.b64.*" }
   if ($tk) { Set-Content "$dir/toolkit.txt" $tk; $fresh = "cd ~ && $unpack && rm -rf cp-linux && mv $CpDirL cp-linux && " }
   Start-PveLinuxStudentJob $id run "${fresh}cd ~/cp-linux && echo '$b64' | $dec > /home/$TplUser/$sub/config.conf && { [ ! -f forensics-answer.py ] || sudo -A python3 -I ./forensics-answer.py --apply; } && cd ~/$sub && printf 'APPLY\n' | sudo -A env CP_ASSUME_YES=1 ./run-all.sh --apply"
-  Wait-PveLinuxStudentJob $id run 75 | Set-Content "$dir/run.out"
+  Wait-PveLinuxStudentJob $id run (Get-PveStepMinutes $dl 75) -Soft:($null -ne $dl) | Set-Content "$dir/run.out"
   Complete-PveLinuxRun $Name ([int]((Get-Date) - $t1).TotalSeconds) $SettleMinutes $Note
 }
 
@@ -574,13 +591,14 @@ function Complete-PveLinuxRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinut
   if (-not $RunSec -and (Test-Path "$dir/run.out")) { $RunSec = [int]((Get-Item "$dir/run.out").LastWriteTime - (Get-Item "$dir/config.conf").LastWriteTime).TotalSeconds }
   Set-PvePhase $Name "settling: waiting until the score hits max or stays put $SettleMinutes min"
   $last = $null; $since = Get-Date; $hardEnd = (Get-Date).AddMinutes(30)
+  if ($rj.deadline -and ([datetime]$rj.deadline).AddMinutes(5) -lt $hardEnd) { $hardEnd = ([datetime]$rj.deadline).AddMinutes(5) }   # the score is final at the deadline
   do {
     Start-Sleep 30
     $rep = try { Get-PveLinuxReport $id } catch { $null }; if (-not $rep) { continue }
     $sig = "$($rep.points)/$($rep.penalties)"; if ($sig -ne $last) { $last = $sig; $since = Get-Date }
-  } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
+  } until (($rep.points -ge $rep.max -and $rep.penalties -eq 0) -or $rep.time_up -or ((Get-Date) - $since).TotalMinutes -ge $SettleMinutes -or (Get-Date) -gt $hardEnd)
   $rep | ConvertTo-Json -Depth 6 | Set-Content "$dir/score.json"
-  $log = Invoke-PveGuestSh $id 'cat "$(ls -t /root/cp-log-*.txt | head -n1)"' 120
+  $log = Invoke-PveGuestSh $id 'f=$(ls -t /root/cp-log-*.txt 2>/dev/null | head -n1); [ -n "$f" ] && cat "$f" || true' 120
   $dbg = Invoke-PveGuestSh $id (Get-PveHttpCmd $id http://127.0.0.1:8640/debug "pass=$($v.coachDebugPassphrase)") 600   # a full scoring pass
   $errors = @("$log" -split "`r?`n" | Where-Object { $_ -match '\[ERROR\]' })
   Set-Content "$dir/cp-log.txt" $log; Set-Content "$dir/cp-errors.txt" ($errors -join "`n"); Set-Content "$dir/debug.html" $dbg
@@ -592,6 +610,7 @@ function Complete-PveLinuxRun([string]$Name, [int]$RunSec = 0, [int]$SettleMinut
     score = $rep.points + $rep.penalties; points = $rep.points; penalties = $rep.penalties; max = $rep.max; found = $rep.found; scored = $rep.scored
     pct = if ($rep.max) { [math]::Round(100 * ($rep.points + $rep.penalties) / $rep.max, 1) } else { 0 }
     roundSec = $rep.elapsed; auditSec = $rj.auditSec; runSec = $RunSec; totalSec = [int]((Get-Date) - [datetime]$rj.started).TotalSeconds
+    timeLimit = $rep.time_limit; timeUp = [bool]$rep.time_up
     timings = $timings; errors = $errors.Count; misses = $misses; scriptsCommit = $commit; note = $Note; dir = $dir
   }
   $row | ConvertTo-Json -Compress -Depth 4 | Add-Content $Results
