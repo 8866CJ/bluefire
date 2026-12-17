@@ -26,7 +26,8 @@ fi
 
 # apt's daily timers and unattended-upgrades take the dpkg lock at boot and break the build's package installs.
 # Stopped for this boot only (still enabled: the next boot is the competitor's, with the distro's defaults).
-systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service 2>/dev/null
+systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service packagekit.service 2>/dev/null
+systemctl mask --runtime packagekit.service 2>/dev/null
 for i in $(seq 120); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 || break; sleep 5; done
 # Debian/Ubuntu: a desktop install from CD can leave the CD as an apt source; it is gone in the practice VM.
 sed -i 's|^deb cdrom:|# deb cdrom:|' /etc/apt/sources.list 2>/dev/null

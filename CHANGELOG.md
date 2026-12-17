@@ -12,6 +12,11 @@ This file logs what changed in bluefire: the scoring engine, the check kinds, th
 - (pending) `blind-1`, internal/host: a new `xattr` policy store (extended attributes) on Linux and FreeBSD; on Windows a `dcsync` store (replication rights on the domain, for DCSync), a `gpobump` step that makes a domain policy apply a changed Registry.pol, and hidden logon tasks whose action is a COM handler. The fake hosts learned the matching files, services and commands (logger, ss, last, sockstat, newaliases). Part of `0b48042`.
 - The `blind-1` scenarios are for blind testing: the hosts running them must not read their yaml. Do not copy `scenarios/*-hard.yaml` from this branch onto a practice VM.
 
+## 2026-12-17
+
+- A Linux practice build stops PackageKit for that boot and waits up to 120 seconds for the dpkg lock, so a package install during the build is not failed by a lock the desktop still holds.
+- Creating a user whose group the OS already ships uses that group instead of asking useradd to create it again.
+
 ## 2026-12-16
 
 **Untracked pve.json (Ian's decision)**

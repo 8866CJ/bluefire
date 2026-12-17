@@ -151,6 +151,13 @@ func (l *Linux) UserAdd(s UserSpec) error {
 			a = append(a, "-g", "0", "-N")
 		}
 	}
+	// useradd exits 9 when it tries to create a group that the OS already has
+	// (a desktop image ships groups such as scanner). Use that group instead.
+	if s.UID != 0 {
+		if out, code, _ := l.Run("getent", "group", s.Name); code == 0 && strings.TrimSpace(out) != "" {
+			a = append(a, "-g", s.Name, "-N")
+		}
+	}
 	if s.Home != "" {
 		a = append(a, "-d", s.Home)
 	}
@@ -387,7 +394,7 @@ func (l *Linux) Package(name string) (bool, string, error) {
 }
 
 func (l *Linux) apt(args ...string) error {
-	base := []string{"-y", "-q", "-o", "Acquire::Retries=4", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+	base := []string{"-y", "-q", "-o", "Acquire::Retries=4", "-o", "Dpkg::Lock::Timeout=120", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
 	if l.DebCache != "" {
 		list, err := l.cacheRepo()
 		if err != nil {
