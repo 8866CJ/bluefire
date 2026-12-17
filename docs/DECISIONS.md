@@ -215,3 +215,8 @@ Teams copy the same image to their own machines, so hardware, MAC, time zone and
 ## D44. Lab status through a file, not guest exec
 - **Choice:** the build and the engine write `status.json` (stage, counts, score totals) in the engine data directory, and the round loop writes `bf-loop/step`. A read-only monitor reads those two files with the Proxmox guest agent's `file-read` (`VM.GuestAgent.FileRead`) instead of running a script in the guest (`VM.GuestAgent.Unrestricted`).
 - **Why:** this is the least privilege that works on PVE 9. FileRead cannot run or write anything, but it can read any file in the guest, the sealed answer material included. `lab/proxmox/STATUS.md` states that cost and lists the options turned down: the guest pushing its own status (a credential in every image, and outbound network), Audit-only agent calls, and a LAN endpoint on the engine.
+
+## D45. A prohibited Windows program with no installer is an Add/Remove stand-in
+- **Choice:** `program.prohibited` whose installer is not in `msi_cache` writes an Uninstall key named `bf-stub-…` with that display name and no uninstall command. Removing the key is the fix. A real `msiexec` failure still fails the build.
+- **Considered:** requiring every scenario to ship the MSI (builds then depend on installers we may not have), and skipping the check (the image would not score it).
+- **Why:** planted programs are inert stand-ins. The check only looks at the display name. A required program still needs a real installer.

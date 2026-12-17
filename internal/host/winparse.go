@@ -137,3 +137,39 @@ func enableFeature(run func(string) (string, error), name string) error {
 
 // psq quotes s as a PowerShell single-quoted string.
 func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// bitsNotifyCmd is one command line for cmd /c. bitsadmin re-reads that raw line;
+// a split argument list is "Invalid number of arguments" on /SetNotifyCmdLine.
+func bitsNotifyCmd(job, script string) string {
+	return "bitsadmin /SetNotifyCmdLine " + cmdQuote(job) + ` C:\Windows\System32\cmd.exe ` + cmdQuote("/c "+script)
+}
+
+func cmdQuote(s string) string {
+	if strings.ContainsAny(s, " \t\"") {
+		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	}
+	return s
+}
+
+// stubUninstallID is the Uninstall key name for an inert stand-in program.
+// PkgRemove deletes keys with this prefix instead of running an uninstaller.
+func stubUninstallID(name string) string {
+	safe := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + ('a' - 'A')
+		default:
+			return '-'
+		}
+	}, name)
+	safe = strings.Trim(safe, "-")
+	if safe == "" {
+		safe = "program"
+	}
+	if len(safe) > 40 {
+		safe = safe[:40]
+	}
+	return "bf-stub-" + safe
+}

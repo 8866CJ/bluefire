@@ -66,7 +66,20 @@ func (m *pkgCheck) Inject(c *Ctx) error {
 		return nil
 	}
 	c.Stash["installed"] = m.name
-	return c.Host.PkgInstall(m.name)
+	err := c.Host.PkgInstall(m.name)
+	if err != nil && m.win && !m.required && missingWindowsInstaller(err) {
+		// The check only looks at the display name. A stand-in entry is inert and still earnable.
+		return c.Host.PolicySet("programstub", m.name, "1")
+	}
+	return err
+}
+
+func missingWindowsInstaller(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "msi_cache") || strings.Contains(s, "no installer matching")
 }
 
 func (m *pkgCheck) Check(c *Ctx) (check.State, string) {
